@@ -38,6 +38,10 @@ extern uint8_t rvpc_gfx_fb[RVPC_GFX_H][RVPC_GFX_STRIDE];
 #ifdef RVPC_GFX_AUDIO_CALLBACK
 extern void rvpc_gfx_audio_tick(void);
 #endif
+#ifdef RVPC_GFX_AUDIO_PWM
+/* Returns ultrasonic PWM pulse width in 48 MHz ticks (0 = off/external, 1..240 = pulse). */
+extern uint16_t rvpc_gfx_audio_pwm(void);
+#endif
 
 /* Initialize TIM2 (HSync prio 0), TIM1 slave (VSync prio 1), and PC2 output. */
 void rvpc_gfx_init(void);

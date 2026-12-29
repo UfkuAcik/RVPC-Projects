@@ -381,9 +381,20 @@ void TIM2_IRQHandler(void) {
 #ifdef RVPC_GFX_AUDIO_CALLBACK
     rvpc_gfx_audio_tick();
 #endif
+#ifdef RVPC_GFX_AUDIO_PWM
+    uint16_t pwm_duty = rvpc_gfx_audio_pwm();
+#endif
 
     uint32_t line = TIM1->CNT;
     if (line < RVPC_GFX_V_START || line >= RVPC_GFX_V_END) {
+#ifdef RVPC_GFX_AUDIO_PWM
+        if (pwm_duty > 0u) {
+            uint16_t t0 = TIM2->CNT;
+            RVPC_BUZZER_PORT->BSHR = RVPC_BUZZER_PIN;
+            while ((uint16_t)(TIM2->CNT - t0) < pwm_duty) { }
+            RVPC_BUZZER_PORT->BCR = RVPC_BUZZER_PIN;
+        }
+#endif
         gfx_state = 0u;
         gfx_y     = 0u;
         gfx_sub   = 0u;
@@ -392,24 +403,60 @@ void TIM2_IRQHandler(void) {
 
     gfx_state = 1u;
 
-    /* Prepare current row's 16 bytes into BSHR words via Flash LUT */
+    /* Prepare current row's 16 bytes into BSHR words via Flash LUT
+     * (overlaps ultrasonic PWM pulse when RVPC_GFX_AUDIO_PWM is enabled) */
     const uint8_t *row = rvpc_gfx_fb[gfx_y];
+#ifdef RVPC_GFX_AUDIO_PWM
+    uint16_t pwm_t0 = 0u;
+    uint8_t  pwm_on = 0u;
+#endif
     gfx_line_buf[ 0] = gfx_byte_lut[row[ 0]];
     gfx_line_buf[ 1] = gfx_byte_lut[row[ 1]];
     gfx_line_buf[ 2] = gfx_byte_lut[row[ 2]];
     gfx_line_buf[ 3] = gfx_byte_lut[row[ 3]];
+#ifdef RVPC_GFX_AUDIO_PWM
+    if (pwm_duty >= 105u) {
+        pwm_t0 = TIM2->CNT;
+        RVPC_BUZZER_PORT->BSHR = RVPC_BUZZER_PIN;
+        pwm_on = 1u;
+    }
+#endif
     gfx_line_buf[ 4] = gfx_byte_lut[row[ 4]];
     gfx_line_buf[ 5] = gfx_byte_lut[row[ 5]];
     gfx_line_buf[ 6] = gfx_byte_lut[row[ 6]];
     gfx_line_buf[ 7] = gfx_byte_lut[row[ 7]];
+#ifdef RVPC_GFX_AUDIO_PWM
+    if (!pwm_on && pwm_duty >= 72u) {
+        pwm_t0 = TIM2->CNT;
+        RVPC_BUZZER_PORT->BSHR = RVPC_BUZZER_PIN;
+        pwm_on = 1u;
+    }
+#endif
     gfx_line_buf[ 8] = gfx_byte_lut[row[ 8]];
     gfx_line_buf[ 9] = gfx_byte_lut[row[ 9]];
     gfx_line_buf[10] = gfx_byte_lut[row[10]];
     gfx_line_buf[11] = gfx_byte_lut[row[11]];
+#ifdef RVPC_GFX_AUDIO_PWM
+    if (!pwm_on && pwm_duty >= 38u) {
+        pwm_t0 = TIM2->CNT;
+        RVPC_BUZZER_PORT->BSHR = RVPC_BUZZER_PIN;
+        pwm_on = 1u;
+    }
+#endif
     gfx_line_buf[12] = gfx_byte_lut[row[12]];
     gfx_line_buf[13] = gfx_byte_lut[row[13]];
     gfx_line_buf[14] = gfx_byte_lut[row[14]];
     gfx_line_buf[15] = gfx_byte_lut[row[15]];
+#ifdef RVPC_GFX_AUDIO_PWM
+    if (pwm_duty > 0u) {
+        if (!pwm_on) {
+            pwm_t0 = TIM2->CNT;
+            RVPC_BUZZER_PORT->BSHR = RVPC_BUZZER_PIN;
+        }
+        while ((uint16_t)(TIM2->CNT - pwm_t0) < pwm_duty && TIM2->CNT < 326u) { }
+        RVPC_BUZZER_PORT->BCR = RVPC_BUZZER_PIN;
+    }
+#endif
 
     /* Advance 64-row * 7-scanline vertical counter (zero division) */
     if (++gfx_sub >= 7u) {

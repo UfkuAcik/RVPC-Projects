@@ -389,7 +389,9 @@ Stream **any video OR audio file** (`MP4`, `MKV`, `AVI`, `MOV`, `WEBM`, `GIF`, `
 
 - **Non-Halting `DMDATA0` / `DMDATA1` Mailbox (`0xE00000F4` / `0xE00000F8`):** Measured live on hardware at **`3,636–4,264 pkts/s` (~11–12.5 KB/s payload), `65.0 FPS` delta video, `1678/1678` (100.0% zero-loss delivery)** with only **5 CPU cycles** max HSync spread (`HE: 1414..1419`).
 - **Two Instant Audio Modes:**
-  - **HQ Audio (Default):** `15.738 kHz` 1-bit Sigma-Delta PDM streamed into a 256-byte ring buffer (`130 ms` cushion) and clocked straight onto `PC4` inside `TIM2_IRQHandler`.
+  - **HQ Audio (Two Selectable Modes):**
+    - **`Clean PWM` (Default):** **`31.475 kHz` overlapped ultrasonic hardware-timed PWM** fed by **`7,869 Hz` 6-bit packed PCM** (220 Hz HPF + AGC dynamic boost + silence noise gate + mid-frame interleaving; `~26 dB` in-band SNR vs `1.1 dB`, dead silent during pauses).
+    - **`Loud 31.5k SDM`:** Zero-wait continuous gated `31.475 kHz` Sigma-Delta modulator (full `5 Vpp` swing for louder buzzer output with silent noise gating).
   - **Retro 8-Bit Audio Mode Button:** Leaves **`128×64` video quality 100% unchanged**, while switching audio to real-time FFT pitch extraction quantized onto semitones → nostalgic square-wave *beep/boop* chiptune buzzer playback!
 - **Audio-Only Visualizer:** Opening an MP3/WAV/FLAC file automatically renders a live **128×64 oscilloscope + 16-band FFT spectrum + progress bar** on the TV.
 - **Full Desktop Controls:** Timeline **Seek Slider**, **Play / Pause / Stop**, **Bayer 4×4 vs Floyd-Steinberg** dithering selector, live FPS / KB/s / buffer telemetry, and Preview-only mode without hardware attached.
