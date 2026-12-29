@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Capture the live 31x15 text framebuffer directly from Olimex RVPC SRAM.
+"""Capture the live VGA framebuffer directly from Olimex RVPC SRAM.
 
-Reads `rvpc_vga_fb` (16x32 bytes) via wlink, parses the 8x8 bitmap glyphs from
-`hal/rvpc_hal/include/rvpc_font.h`, resets the MCU cleanly, and saves a crisp
+Auto-detects the active framebuffer mode in `firmware.elf`:
+  - `rvpc_gfx_fb` (128x64 1-bit bitmap, 1024 bytes, MSB-first)
+  - `rvpc_vga_fb` (31x15 text grid, 512 bytes, using `rvpc_font.h`)
+
+Reads the framebuffer via wlink, resets the MCU cleanly, and saves a crisp
 authentic monochrome PNG matching the 640x480@60Hz TV aspect ratio.
 """
 
@@ -22,6 +25,11 @@ COLS = 31
 ROWS = 15
 STRIDE = 32
 FB_SIZE = (ROWS + 1) * STRIDE  # 512 bytes
+
+GFX_W = 128
+GFX_H = 64
+GFX_STRIDE = 16
+GFX_FB_SIZE = GFX_H * GFX_STRIDE  # 1024 bytes
 
 
 def find_tool(name: str, extra_paths: list[Path]) -> str:
@@ -49,13 +57,14 @@ def parse_font_header(font_header: Path) -> dict[int, list[int]]:
     return glyphs
 
 
-def find_symbol_addr(nm_exe: str, elf_path: Path, symbol: str) -> int:
+def find_symbols(nm_exe: str, elf_path: Path) -> dict[str, int]:
     out = subprocess.check_output([nm_exe, str(elf_path)], text=True)
+    syms: dict[str, int] = {}
     for line in out.splitlines():
         parts = line.split()
-        if len(parts) == 3 and parts[2] == symbol:
-            return int(parts[0], 16)
-    raise RuntimeError(f"Symbol '{symbol}' not found in {elf_path}")
+        if len(parts) == 3:
+            syms[parts[2]] = int(parts[0], 16)
+    return syms
 
 
 def dump_memory(wlink_exe: str, addr: int, length: int) -> bytes:
@@ -120,6 +129,40 @@ def render_framebuffer(
     img.save(out_path, optimize=True)
 
 
+def render_gfx_framebuffer(
+    fb: bytes,
+    out_path: Path,
+    scale_x: int = 6,
+    scale_y: int = 7,
+    pad_x: int = 16,
+    pad_y: int = 20,
+    fg: tuple[int, int, int] = (232, 238, 245),
+    bg: tuple[int, int, int] = (10, 14, 22),
+) -> None:
+    """Render 128x64 1-bit MSB-first framebuffer with TV-like pixel proportions plus bezel."""
+    active_w = GFX_W * scale_x  # 768
+    active_h = GFX_H * scale_y  # 448
+    img = Image.new("RGB", (active_w + pad_x * 2, active_h + pad_y * 2), bg)
+    px = img.load()
+
+    for y in range(GFX_H):
+        row_off = y * GFX_STRIDE
+        y0 = pad_y + y * scale_y
+        for bx in range(GFX_STRIDE):
+            byte_val = fb[row_off + bx]
+            if byte_val == 0:
+                continue
+            for bit in range(8):
+                if (byte_val >> (7 - bit)) & 1:
+                    x0 = pad_x + (bx * 8 + bit) * scale_x
+                    for dy in range(scale_y):
+                        for dx in range(scale_x):
+                            px[x0 + dx, y0 + dy] = fg
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_path, optimize=True)
+
+
 def main() -> int:
     repo_root = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(description="Capture live RVPC VGA framebuffer via wlink.")
@@ -156,17 +199,32 @@ def main() -> int:
         print(f"ERROR: ELF not found: {elf}", file=sys.stderr)
         return 1
 
-    glyphs = parse_font_header(args.font)
-    fb_addr = find_symbol_addr(nm, elf, "rvpc_vga_fb")
-    print(f"rvpc_vga_fb @ 0x{fb_addr:08x} ({FB_SIZE} bytes)")
+    syms = find_symbols(nm, elf)
+    if "rvpc_gfx_fb" in syms:
+        mode = "gfx"
+        fb_addr = syms["rvpc_gfx_fb"]
+        fb_size = GFX_FB_SIZE
+        print(f"rvpc_gfx_fb @ 0x{fb_addr:08x} ({fb_size} bytes, 128x64 1-bit)")
+    elif "rvpc_vga_fb" in syms:
+        mode = "text"
+        fb_addr = syms["rvpc_vga_fb"]
+        fb_size = FB_SIZE
+        print(f"rvpc_vga_fb @ 0x{fb_addr:08x} ({fb_size} bytes, 31x15 text)")
+    else:
+        print(f"ERROR: Neither 'rvpc_gfx_fb' nor 'rvpc_vga_fb' found in {elf}", file=sys.stderr)
+        return 1
 
     try:
-        fb = dump_memory(wlink, fb_addr, FB_SIZE)
+        fb = dump_memory(wlink, fb_addr, fb_size)
     finally:
         # Always reset MCU cleanly after wlink dump (CH32V003 register-clobber safeguard)
         subprocess.run([wlink, "reset"], check=False)
 
-    render_framebuffer(fb, glyphs, args.out)
+    if mode == "gfx":
+        render_gfx_framebuffer(fb, args.out)
+    else:
+        glyphs = parse_font_header(args.font)
+        render_framebuffer(fb, glyphs, args.out)
     print(f"Saved live VGA framebuffer screenshot -> {args.out}")
     return 0
 

@@ -7,7 +7,6 @@ framebuffer and video bytes can NEVER enter the buzzer audio ring:
   Bits 30..29 (ptype):
     0 = VIDEO_ABS  : bits[28:20] = 9-bit slot (0..511), bits[15:0] = 2 raw FB bytes (LE)
     1 = AUDIO_PDM  : bits[23:0]  = 3 raw 31.475 kHz 1-bit PDM bytes (MSB-first)
-    2 = RETRO_TONE : bits[12:0]  = freq_hz, bits[25:13] = dur_ms
     3 = CTRL       : bits[28:25] = cmd (0=NOP, 1=MUTE, 2=CLEAR_FB), bits[24:0] = arg
 
 License: MIT
@@ -34,7 +33,6 @@ DM_DATA1 = 0x05
 # Self-tagged packet types (bits 30..29)
 PTYPE_VIDEO_ABS  = 0
 PTYPE_AUDIO_PDM  = 1
-PTYPE_RETRO_TONE = 2
 PTYPE_CTRL       = 3
 
 # CTRL sub-commands
@@ -268,11 +266,6 @@ class WchLinkStreamer:
         self._send_packet(PTYPE_CTRL, (CTRL_CLEAR_FB << 25) | (fill_byte & 0xFF))
         time.sleep(0.015)
         self._prev_fb = bytearray([fill_byte & 0xFF] * 1024)
-
-    def send_retro_tone(self, freq_hz: int, dur_ms: int) -> None:
-        f = max(0, min(8191, int(freq_hz)))
-        d = max(0, min(8191, int(dur_ms)))
-        self._send_packet(PTYPE_RETRO_TONE, (d << 13) | f)
 
     def send_pdm_bytes(self, data: bytes) -> int:
         """Send raw 31.475 kHz 1-bit PDM bytes, 3 bytes per self-tagged packet."""
@@ -632,91 +625,3 @@ class VideoDitherEngine:
         self._prev_bits = bits
         self._prev_gray = img
         return np.packbits(bits, axis=1, bitorder="big").tobytes()
-
-
-class RetroChiptuneExtractor:
-    """Enhanced Retro 8-bit pitch extractor with 3-frame median smoothing & 2-note C64/NES arpeggio."""
-
-    def __init__(self) -> None:
-        self.reset()
-
-    def reset(self) -> None:
-        self._hist = []
-        self._arp_step = 0
-
-    @staticmethod
-    def _quantize_hz(freq_hz: float) -> int:
-        if freq_hz <= 0.0:
-            return 0
-        midi = round(69.0 + 12.0 * math.log2(max(freq_hz, 55.0) / 440.0))
-        midi = max(45, min(93, midi))
-        return int(round(440.0 * (2.0 ** ((midi - 69.0) / 12.0))))
-
-    def extract(self, samples_f32, src_rate: int) -> int:
-        import numpy as np
-
-        x = np.asarray(samples_f32, dtype=np.float32)
-        if x.size < 64:
-            return 0
-        rms = float(np.sqrt(np.mean(x * x)))
-        if rms < 0.028:
-            self._hist.clear()
-            return 0
-
-        win = x * np.hanning(x.size).astype(np.float32)
-        spec = np.abs(np.fft.rfft(win))
-        freqs = np.fft.rfftfreq(x.size, d=1.0 / float(src_rate))
-        mask = (freqs >= 140.0) & (freqs <= 2200.0)
-        if not np.any(mask):
-            return 0
-        sub_spec = spec[mask]
-        sub_freq = freqs[mask]
-        i1 = int(np.argmax(sub_spec))
-        p1 = float(sub_spec[i1])
-        f1 = self._quantize_hz(float(sub_freq[i1]))
-
-        # Median smoothing over 3 frames reduces single-frame pitch jitter
-        self._hist.append(f1)
-        if len(self._hist) > 3:
-            self._hist.pop(0)
-        s_hist = sorted(self._hist)
-        f_main = s_hist[len(s_hist) // 2]
-
-        # Look for secondary distinct harmony peak (>= 3 semitones away, >= 35% magnitude)
-        ratio = np.maximum(sub_freq / max(f_main, 1.0), max(f_main, 1.0) / np.maximum(sub_freq, 1.0))
-        harm_mask = ratio >= 1.189  # 2^(3/12) = minor 3rd
-        f_second = 0
-        if np.any(harm_mask):
-            cand_spec = np.where(harm_mask, sub_spec, 0.0)
-            i2 = int(np.argmax(cand_spec))
-            if float(cand_spec[i2]) >= 0.35 * p1:
-                f_second = self._quantize_hz(float(sub_freq[i2]))
-
-        self._arp_step ^= 1
-        if f_second and self._arp_step == 1:
-            return f_second
-        return f_main
-
-
-def extract_retro_freq(samples_f32, src_rate: int) -> int:
-    """Extract dominant pitch frequency (140..2200 Hz) for Retro 8-bit beep/boop mode."""
-    import numpy as np
-
-    x = np.asarray(samples_f32, dtype=np.float32)
-    if x.size < 64:
-        return 0
-    rms = float(np.sqrt(np.mean(x * x)))
-    if rms < 0.032:
-        return 0
-    win = x * np.hanning(x.size).astype(np.float32)
-    spec = np.abs(np.fft.rfft(win))
-    freqs = np.fft.rfftfreq(x.size, d=1.0 / float(src_rate))
-    mask = (freqs >= 140.0) & (freqs <= 2200.0)
-    if not np.any(mask):
-        return 0
-    sub_spec = spec[mask]
-    sub_freq = freqs[mask]
-    f0 = float(sub_freq[int(np.argmax(sub_spec))])
-    midi = round(69.0 + 12.0 * math.log2(max(f0, 55.0) / 440.0))
-    midi = max(45, min(93, midi))
-    return int(round(440.0 * (2.0 ** ((midi - 69.0) / 12.0))))

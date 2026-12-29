@@ -15,7 +15,6 @@ Features:
       * Clear 1-Bit (No Hiss, Default): 280 Hz..3.4 kHz bandpass + hysteresis comparator
         + optional Vocal Pre-Emphasis (Voice Boost) for crisp dialogue!
       * 31.5k PDM (Soft): gentler continuous 1st-order Sigma-Delta PDM.
-      * Retro 8-Bit Audio: median-smoothed 2-note C64/NES arpeggio chiptune synthesis!
       * Mute Buzzer (Max FPS): stops audio packets so 100% bandwidth goes to video!
 
 Requirements: pip install -r requirements.txt
@@ -55,7 +54,6 @@ from PySide6.QtWidgets import (
 
 from wch_link_stream import (
     AudioPdmEncoder,
-    RetroChiptuneExtractor,
     VideoDitherEngine,
     WchLinkStreamer,
     dither_frame_1bit,
@@ -138,16 +136,6 @@ QPushButton#btnMute:checked {
     border: 1px solid #fb923c;
     color: #ffedd5;
 }
-QPushButton#btnRetro {
-    background-color: #2a2138;
-    border: 1px solid #59417d;
-    color: #e1d4ff;
-}
-QPushButton#btnRetro:checked {
-    background-color: #6b2fb5;
-    border: 1px solid #b484ff;
-    color: #ffffff;
-}
 QPushButton#btnConnect:checked {
     background-color: #145c43;
     border: 1px solid #35d093;
@@ -212,7 +200,6 @@ def _render_audio_visualizer(
     title: str,
     pos_s: float,
     dur_s: float,
-    retro: bool,
     audio_mode: str = "clear1bit",
     muted: bool = False,
 ) -> np.ndarray:
@@ -221,9 +208,8 @@ def _render_audio_visualizer(
 
     label = (title[:13] if title else "AUDIO").upper().replace("_", " ")
     draw.text((2, 0), label, fill=255)
-    draw.rectangle((96, 0, 127, 9), fill=255 if retro else 0)
-    tag = "MUTE" if muted else ("8BIT" if retro else ("PDM" if audio_mode == "pdm" else "1BIT"))
-    draw.text((99, 0), tag, fill=0 if retro else 255)
+    tag = "MUTE" if muted else ("PDM" if audio_mode == "pdm" else "1BIT")
+    draw.text((99, 0), tag, fill=255)
     draw.line((0, 10, 127, 10), fill=255)
 
     if samples.size >= 16:
@@ -273,7 +259,6 @@ class MediaStreamWorker(QThread):
         self._paused = False
         self._stop_flag = False
         self._pending_seek: Optional[float] = None
-        self._retro_mode = False
         self._mute_buzzer = False
         self._audio_mode = "clear1bit"
         self._voice_boost = True
@@ -290,10 +275,6 @@ class MediaStreamWorker(QThread):
         with self._lock:
             self._media_path = path
             self._pending_seek = 0.0
-
-    def set_retro_mode(self, enabled: bool) -> None:
-        with self._lock:
-            self._retro_mode = bool(enabled)
 
     def set_mute_buzzer(self, enabled: bool) -> None:
         with self._lock:
@@ -390,14 +371,12 @@ class MediaStreamWorker(QThread):
         audio_buf = np.zeros(0, dtype=np.float32)
         recent_vis = np.zeros(512, dtype=np.float32)
         encoder = AudioPdmEncoder(sample_rate=AUDIO_RATE, mode=init_amode, pre_emphasis=init_vb)
-        retro_ext = RetroChiptuneExtractor()
         dither_eng = VideoDitherEngine()
         track_title = Path(path).stem
 
         cur_pts = 0.0
         wall_start = time.perf_counter()
         last_ui_time = 0.0
-        last_retro_send = 0.0
         last_telem_time = 0.0
         last_ring_est_t = time.perf_counter()
         ring_used = 0.0
@@ -406,7 +385,6 @@ class MediaStreamWorker(QThread):
         frames_sent = 0
         fps_window_t = time.perf_counter()
         bytes_window = 0
-        prev_retro = self._retro_mode
         prev_muted = self._mute_buzzer
         first_frame = True
 
@@ -437,11 +415,10 @@ class MediaStreamWorker(QThread):
                     audio_chunks.clear()
 
         def _service_audio(force: bool = False) -> None:
-            nonlocal audio_buf, last_retro_send, last_telem_time, last_ring_est_t, ring_used, bytes_window
+            nonlocal audio_buf, last_telem_time, last_ring_est_t, ring_used, bytes_window
             if a_stream is None:
                 return
             with self._lock:
-                retro_now = self._retro_mode
                 muted_now = self._mute_buzzer
                 amode_now = self._audio_mode
                 vb_now = self._voice_boost
@@ -471,47 +448,36 @@ class MediaStreamWorker(QThread):
             last_ring_est_t = now_a
             ring_used = max(0.0, ring_used - dt_drain * AUDIO_BYTES_PER_SEC)
 
-            if retro_now:
-                # Snappy 32 ms 2-note C64/NES arpeggio updates
-                if force or (now_a - last_retro_send) >= 0.032:
-                    last_retro_send = now_a
-                    win_sz = min(audio_buf.size, int(AUDIO_RATE * 0.035))
-                    seg = audio_buf[:win_sz]
-                    audio_buf = audio_buf[win_sz:]
-                    freq = retro_ext.extract(seg, AUDIO_RATE)
+            if self.streamer.connected and (force or (now_a - last_telem_time) >= 0.020):
+                last_telem_time = now_a
+                try:
+                    hw_ring, _, _ = self.streamer.read_telemetry()
+                    ring_used = float(hw_ring)
+                    self.telemetry_samples += 1
+                    if hw_ring < self.min_ring_observed:
+                        self.min_ring_observed = hw_ring
+                except Exception:
+                    pass
+            if force or ring_used < 195.0:
+                free_est = int(max(0.0, 222.0 - ring_used)) if self.streamer.connected else 72
+                want_bytes = (min(72, free_est) // 3) * 3
+                want_samples = want_bytes * 8
+                if want_bytes >= 3 and audio_buf.size >= want_samples:
+                    seg = audio_buf[:want_samples]
+                    audio_buf = audio_buf[want_samples:]
                     if self.streamer.connected:
-                        self.streamer.send_retro_tone(freq, 42 if freq else 0)
-            else:
-                if self.streamer.connected and (force or (now_a - last_telem_time) >= 0.020):
-                    last_telem_time = now_a
-                    try:
-                        hw_ring, _, _ = self.streamer.read_telemetry()
-                        ring_used = float(hw_ring)
-                        self.telemetry_samples += 1
-                        if hw_ring < self.min_ring_observed:
-                            self.min_ring_observed = hw_ring
-                    except Exception:
-                        pass
-                if force or ring_used < 195.0:
-                    free_est = int(max(0.0, 222.0 - ring_used)) if self.streamer.connected else 72
-                    want_bytes = (min(72, free_est) // 3) * 3
-                    want_samples = want_bytes * 8
-                    if want_bytes >= 3 and audio_buf.size >= want_samples:
-                        seg = audio_buf[:want_samples]
-                        audio_buf = audio_buf[want_samples:]
-                        if self.streamer.connected:
-                            pdm = encoder.encode(seg)
-                            pk = self.streamer.send_pdm_bytes(pdm)
-                            bytes_window += pk * 3
-                            ring_used = min(255.0, ring_used + len(pdm))
-                        else:
-                            ring_used = min(255.0, ring_used + want_bytes)
+                        pdm = encoder.encode(seg)
+                        pk = self.streamer.send_pdm_bytes(pdm)
+                        bytes_window += pk * 3
+                        ring_used = min(255.0, ring_used + len(pdm))
+                    else:
+                        ring_used = min(255.0, ring_used + want_bytes)
 
         def _precharge_audio() -> None:
             if a_stream is None or not self.streamer.connected:
                 return
             with self._lock:
-                if self._mute_buzzer or self._retro_mode:
+                if self._mute_buzzer:
                     return
             _refill_audio_buf(min_samples=20000)
             for _ in range(4):
@@ -547,7 +513,6 @@ class MediaStreamWorker(QThread):
             audio_chunks.clear()
             audio_buf = np.zeros(0, dtype=np.float32)
             encoder.reset()
-            retro_ext.reset()
             dither_eng.reset()
             ring_used = 0.0
             cur_pts = target_sec
@@ -579,7 +544,6 @@ class MediaStreamWorker(QThread):
                     if self._stop_flag:
                         break
                     paused = self._paused
-                    retro = self._retro_mode
                     muted = self._mute_buzzer
                     dmode = self._dither_mode
                     aflick = self._anti_flicker
@@ -596,7 +560,6 @@ class MediaStreamWorker(QThread):
 
                 if paused:
                     encoder.reset()
-                    retro_ext.reset()
                     if self.streamer.connected:
                         try:
                             self.streamer.send_mute()
@@ -610,7 +573,6 @@ class MediaStreamWorker(QThread):
                 if muted != prev_muted:
                     prev_muted = muted
                     encoder.reset()
-                    retro_ext.reset()
                     ring_used = 0.0
                     if self.streamer.connected:
                         try:
@@ -618,19 +580,6 @@ class MediaStreamWorker(QThread):
                         except Exception:
                             pass
                     if not muted:
-                        _precharge_audio()
-
-                if retro != prev_retro:
-                    prev_retro = retro
-                    encoder.reset()
-                    retro_ext.reset()
-                    ring_used = 0.0
-                    if self.streamer.connected:
-                        try:
-                            self.streamer.send_mute()
-                        except Exception:
-                            pass
-                    if not muted and not retro:
                         _precharge_audio()
 
                 fb: Optional[bytes] = None
@@ -665,7 +614,7 @@ class MediaStreamWorker(QThread):
                         break
                     cur_pts = time.perf_counter() - wall_start
                     if (time.perf_counter() - last_ui_time) >= 0.05:
-                        gray = _render_audio_visualizer(recent_vis, track_title, cur_pts, self._duration, retro, amode, muted)
+                        gray = _render_audio_visualizer(recent_vis, track_title, cur_pts, self._duration, amode, muted)
                         fb = dither_frame_1bit(gray, ordered=True)
                     else:
                         time.sleep(0.003)
@@ -701,8 +650,6 @@ class MediaStreamWorker(QThread):
                     fps_window_t = now
                     if muted:
                         mode_txt = "MUTED (MAX FPS)"
-                    elif retro:
-                        mode_txt = "8-BIT ARP"
                     elif amode == "pdm":
                         mode_txt = "31.5k PDM"
                     else:
@@ -739,7 +686,6 @@ class RvpcMediaPlayer(QMainWindow):
         self._media_path: Optional[str] = None
         self._duration = 0.0
         self._seeking_drag = False
-        self._retro_enabled = False
         self._mute_buzzer = False
         self._audio_mode = "clear1bit"
         self._dither_mode = "bayer"
@@ -759,7 +705,7 @@ class RvpcMediaPlayer(QMainWindow):
         lbl_title = QLabel("RVPC Media Player")
         lbl_title.setObjectName("title")
         lbl_sub = QLabel(
-            "128×64 VGA  •  Temporal Hysteresis / FRC Gray  •  Clear 1-Bit + Voice Boost  •  2-Note Retro 8-Bit"
+            "128×64 VGA  •  Temporal Hysteresis / FRC Gray  •  Clear 1-Bit + Voice Boost"
         )
         lbl_sub.setObjectName("subtitle")
         title_box.addWidget(lbl_title)
@@ -864,15 +810,6 @@ class RvpcMediaPlayer(QMainWindow):
         self.btn_mute.setToolTip("Stops buzzer audio and dedicates 100% USB bandwidth to video (Max FPS).")
         self.btn_mute.toggled.connect(self._on_mute_toggled)
         c_lay.addWidget(self.btn_mute)
-
-        self.btn_retro = QPushButton("Retro 8-Bit")
-        self.btn_retro.setObjectName("btnRetro")
-        self.btn_retro.setCheckable(True)
-        self.btn_retro.setToolTip(
-            "Keeps 128×64 video identical; plays median-smoothed 2-note C64/NES arpeggios!"
-        )
-        self.btn_retro.toggled.connect(self._on_retro_toggled)
-        c_lay.addWidget(self.btn_retro)
         cp_vbox.addLayout(c_lay)
 
         # Row 2: Live Video/Audio Tuning Strip
@@ -995,7 +932,6 @@ class RvpcMediaPlayer(QMainWindow):
             return
         w = MediaStreamWorker(self.streamer, self)
         w.load_file(self._media_path)
-        w.set_retro_mode(self._retro_enabled)
         w.set_mute_buzzer(self._mute_buzzer)
         w.set_audio_mode(self._audio_mode)
         w.set_voice_boost(self.chk_voice.isChecked())
@@ -1064,12 +1000,6 @@ class RvpcMediaPlayer(QMainWindow):
         self.btn_mute.setText("Muted (Max FPS)" if checked else "Mute Buzzer")
         if self.worker is not None:
             self.worker.set_mute_buzzer(checked)
-
-    def _on_retro_toggled(self, checked: bool) -> None:
-        self._retro_enabled = checked
-        self.btn_retro.setText("Retro 8-Bit: ON" if checked else "Retro 8-Bit")
-        if self.worker is not None:
-            self.worker.set_retro_mode(checked)
 
     def _on_bright_changed(self, val: int) -> None:
         if self.worker is not None:

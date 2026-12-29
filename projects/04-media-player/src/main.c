@@ -9,12 +9,11 @@
  *   Bits 30..29 (ptype):
  *     0 = VIDEO_ABS  : bits[28:20] = 9-bit slot (0..511), bits[15:0] = 2 raw FB bytes (LE)
  *     1 = AUDIO_PDM  : bits[23:0]  = 3 raw 31.475 kHz 1-bit PDM bytes (MSB shifted out first)
- *     2 = RETRO_TONE : bits[12:0]  = freq_hz, bits[25:13] = dur_ms (switches to 8-bit mode)
  *     3 = CTRL       : bits[28:25] = cmd (0=NOP, 1=MUTE, 2=CLEAR_FB), bits[24:0] = arg
  *
  * Telemetry (MCU -> Host via DMDATA1 @ 0xE00000F8):
  *   Bits 31..24: audio_ring used bytes (0..255)
- *   Bits 23..16: mode (0=31.5kHz PDM, 1=Retro 8-bit, 2=Muted/Idle)
+ *   Bits 23..16: mode (0=31.5kHz 1-bit audio, 1=Muted/Idle)
  *   Bits 15..0:  received packet counter (mod 65536)
  *
  * License: MIT
@@ -35,13 +34,7 @@ static volatile uint8_t  a_head = 0u;       /* written by main loop */
 static volatile uint8_t  a_tail = 0u;       /* read by TIM2 ISR */
 static volatile uint8_t  a_bit_idx = 0u;
 static volatile uint8_t  a_cur_byte = 0u;
-static volatile uint8_t  a_mode = 2u;       /* 0=HQ 31.5kHz PDM, 1=Retro 8-bit, 2=Muted/Idle */
-
-/* Retro 8-bit square-wave synthesizer (driven inside TIM2_IRQHandler) */
-static volatile uint16_t retro_half_period = 0u;
-static volatile uint16_t retro_cnt = 0u;
-static volatile uint32_t retro_ticks_left = 0u;
-static volatile uint8_t  retro_state = 0u;
+static volatile uint8_t  a_mode = 1u;       /* 0=31.5kHz 1-bit audio, 1=Muted/Idle */
 
 /* Ultra-fast ~12-instruction 31.475 kHz scanline audio hook (ZERO jitter, ZERO busy-wait!) */
 void rvpc_gfx_audio_tick(void) {
@@ -65,21 +58,6 @@ void rvpc_gfx_audio_tick(void) {
         }
         a_cur_byte = (uint8_t)(a_cur_byte << 1);
         a_bit_idx--;
-    } else if (a_mode == 1u) {
-        if (retro_ticks_left > 0u && retro_half_period > 0u) {
-            retro_ticks_left--;
-            if (++retro_cnt >= retro_half_period) {
-                retro_cnt = 0u;
-                retro_state ^= 1u;
-                if (retro_state) {
-                    RVPC_BUZZER_PORT->BSHR = RVPC_BUZZER_PIN;
-                } else {
-                    RVPC_BUZZER_PORT->BCR = RVPC_BUZZER_PIN;
-                }
-            }
-        } else {
-            RVPC_BUZZER_PORT->BCR = RVPC_BUZZER_PIN;
-        }
     } else {
         RVPC_BUZZER_PORT->BCR = RVPC_BUZZER_PIN;
     }
@@ -92,7 +70,7 @@ static void draw_waiting_screen(void) {
     rvpc_gfx_puts(18, 12, "RVPC MEDIA PLAYER", RVPC_GFX_WHITE);
     rvpc_gfx_hline(14, 20, 100, RVPC_GFX_WHITE);
     rvpc_gfx_puts(16, 26, "WCH-LINKE STREAMER", RVPC_GFX_WHITE);
-    rvpc_gfx_puts(10, 36, "HQ 31.5KHZ PDM / 8-BIT", RVPC_GFX_WHITE);
+    rvpc_gfx_puts(12, 36, "CLEAR 1-BIT / 31.5KHZ", RVPC_GFX_WHITE);
     rvpc_gfx_puts(22, 48, "WAITING FOR PC...", RVPC_GFX_WHITE);
 }
 
@@ -148,30 +126,14 @@ int main(void) {
                     h = (uint8_t)((h + 1u) & AUDIO_RING_MASK);
                     a_head = h;
                 }
-            } else if (ptype == 2u) {
-                /* RETRO_TONE: 8-bit square wave */
-                uint16_t freq = (uint16_t)(d0 & 0x1FFFu);
-                uint16_t dur_ms = (uint16_t)((d0 >> 13) & 0x1FFFu);
-                a_mode = 1u;
-                if (freq >= 40u && dur_ms > 0u) {
-                    retro_half_period = (uint16_t)(15738u / freq);
-                    if (retro_half_period == 0u) retro_half_period = 1u;
-                    retro_ticks_left = (uint32_t)dur_ms * 31u;
-                } else {
-                    retro_half_period = 0u;
-                    retro_ticks_left = 0u;
-                    RVPC_BUZZER_PORT->BCR = RVPC_BUZZER_PIN;
-                }
-            } else {
+            } else if (ptype == 3u) {
                 /* CTRL: 0=NOP, 1=MUTE, 2=CLEAR_FB */
                 uint8_t cmd = (uint8_t)((d0 >> 25) & 0x0Fu);
                 uint8_t arg = (uint8_t)(d0 & 0xFFu);
                 if (cmd == 1u) {
-                    a_mode = 2u;
+                    a_mode = 1u;
                     a_head = a_tail = a_bit_idx = 0u;
                     a_cur_byte = 0u;
-                    retro_half_period = 0u;
-                    retro_ticks_left = 0u;
                     RVPC_BUZZER_PORT->BCR = RVPC_BUZZER_PIN;
                 } else if (cmd == 2u) {
                     rvpc_gfx_clear(arg);

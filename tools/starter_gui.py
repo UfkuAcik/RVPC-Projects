@@ -371,7 +371,8 @@ class TaskWorker(QThread):
         try:
             if self.action == "capture":
                 cap = REPO_ROOT / "tools" / "capture_framebuffer.py"
-                out_png = REPO_ROOT / "docs" / "images" / "screen-hardware-test.png"
+                img_name = "screen-hardware-test.png" if self.proj.name == "01-hardware-test" else f"screen-{self.proj.name}.png"
+                out_png = REPO_ROOT / "docs" / "images" / img_name
                 self.status.emit("Canlı SRAM ekran görüntüsü alınıyor...")
                 self.log_line.emit("\n=== Canlı SRAM Ekran Görüntüsü ===")
                 rc = self._run_cmd([sys.executable, str(cap), "--project", str(self.proj.path), "--out", str(out_png)])
@@ -717,14 +718,12 @@ class StarterWindow(QMainWindow):
         if proj.name == "04-media-player":
             self.btn_extra.setText("Medya Oynatıcıyı Aç")
             self.btn_extra.setVisible(True)
-        elif proj.name == "01-hardware-test":
-            self.btn_extra.setText("Canlı Ekran Görüntüsü")
-            self.btn_extra.setVisible(True)
         elif proj.name == "02-chip8-emulator":
             self.btn_extra.setText(".ch8 ROM Paketle...")
             self.btn_extra.setVisible(True)
         else:
-            self.btn_extra.setVisible(False)
+            self.btn_extra.setText("Canlı Ekran Görüntüsü")
+            self.btn_extra.setVisible(True)
 
     def _on_tree_double_click(self, item: QTreeWidgetItem, _col: int) -> None:
         proj = item.data(0, Qt.UserRole)
@@ -778,14 +777,14 @@ class StarterWindow(QMainWindow):
             if msg:
                 self._append_log(f"[OK] {msg}")
                 self.lbl_status.setText(msg)
-        elif self.selected_proj.name == "01-hardware-test":
-            self._run_action("capture")
         elif self.selected_proj.name == "02-chip8-emulator":
             path, _ = QFileDialog.getOpenFileName(
                 self, "CHIP-8 ROM Seç", "", "CHIP-8 ROM (*.ch8 *.rom);;All Files (*)"
             )
             if path:
                 self._run_action("pack_rom", extra_arg=path)
+        else:
+            self._run_action("capture")
 
 
 def main() -> int:

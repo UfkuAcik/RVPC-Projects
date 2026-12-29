@@ -25,7 +25,7 @@ The original Olimex RVPC demos depend on GPL-licensed helper files and non-stand
 
 - **Standard IBM `640×480 @ 60.0 Hz` (`-H/-V`) VGA output:** Supports both **`31×15` text mode** (`rvpc_vga.h`) and **`128×64` 1-bit full-screen bitmap graphics mode** (`rvpc_gfx.h`, enabled via `-D RVPC_VGA_MODE_GFX`), accepted natively by modern TVs and monitors.
 - **Zero-jitter `.highcode` SRAM phase lock:** Runs `TIM2` at full **48 MHz** (`ARR = 1524`, `CCR4 = 183` → `31.475 kHz / 59.953 Hz`) with highest NVIC priority (`0`) and locks every scanline using a 1-cycle-resolution `c.nop` slide in zero-wait-state SRAM — measured **±1 CPU cycle (±20.8 ns)** across active scanlines.
-- **`31.475 kHz` real-time audio hook:** Optional `-D RVPC_GFX_AUDIO_CALLBACK` calls `rvpc_gfx_audio_tick()` every scanline before phase lock, enabling glitch-free **1-bit PDM audio** or **8-bit square-wave synthesis** with zero horizontal jitter.
+- **`31.475 kHz` real-time audio hook:** Optional `-D RVPC_GFX_AUDIO_CALLBACK` calls `rvpc_gfx_audio_tick()` every scanline before phase lock, enabling glitch-free **real-time 1-bit audio** (`Clear 1-Bit` & `31.5k PDM`) with zero horizontal jitter.
 - **Interrupt-driven PS/2 Set-2 keyboard driver:** Handles `0xF0` break, `0xE0` extended keys, Shift/Caps Lock, numpad operators, odd-parity checking, and 3 ms auto-resync.
 - **Non-blocking musical buzzer driver:** Uses a single shared free-running 48 MHz `SysTick` counter (no busy-waiting, silent at idle).
 
@@ -55,26 +55,27 @@ The original Olimex RVPC demos depend on GPL-licensed helper files and non-stand
 <table>
   <tr>
     <th align="center"><code>01-hardware-test</code> — Live CH32V003 SRAM Capture</th>
-    <th align="center"><code>04-media-player</code> — PC GUI &amp; Live Streamer</th>
+    <th align="center"><code>02-chip8-emulator</code> — Live CH32V003 SRAM Capture</th>
   </tr>
   <tr>
     <td align="center">
       <img src="./docs/images/screen-hardware-test.png" width="440" alt="01-hardware-test Live VGA Framebuffer Capture" /><br/>
-      <sub><i>Live <code>31×15</code> framebuffer dumped straight from SRAM (<code>HE:1406..1407</code>, ±1 cycle).</i></sub>
+      <sub><i>Live <code>31×15</code> text framebuffer dumped straight from SRAM (<code>HE:1406..1407</code>, ±1 cycle).</i></sub>
     </td>
     <td align="center">
-      <img src="./docs/images/screen-media-player-gui.png" width="440" alt="RVPC Media Player PySide6 GUI" /><br/>
-      <sub><i>PySide6 streamer with 128×64 preview, seek slider, HQ PDM &amp; Retro 8-Bit Audio mode.</i></sub>
+      <img src="./docs/images/screen-chip8-emulator.png" width="440" alt="02-chip8-emulator Live VGA Framebuffer Capture" /><br/>
+      <sub><i>Live <code>128×64</code> bitmap framebuffer showing the built-in 5-game ROM selector menu.</i></sub>
     </td>
   </tr>
 </table>
 
 </div>
 
-You can capture the live screen of any `rvpc_hal` text-mode project directly from SRAM (no capture card needed):
+You can capture the live screen of **any** `rvpc_hal` project (both **`31×15` text** and **`128×64` bitmap** modes are auto-detected from `firmware.elf`) directly from SRAM — no capture card needed:
 
 ```bash
 python tools/capture_framebuffer.py --project projects/01-hardware-test --out docs/images/screen-hardware-test.png
+python tools/capture_framebuffer.py --project projects/03-native-games/01-3d-turbo-racer --out docs/images/screen-3d-turbo-racer.png
 ```
 
 ---
@@ -315,9 +316,9 @@ All **15 projects** are automatically discovered by **[RVPC IDE](https://github.
     <tr>
       <td align="center"><a href="./projects/04-media-player"><code>04-media-player</code></a></td>
       <td align="center"><code>128×64</code> GFX</td>
-      <td align="center">Real-time WCH-LinkE A/V streamer (HQ PDM + Retro 8-Bit Audio + PySide6 GUI)</td>
-      <td align="center"><code>1756 / 2048 B</code></td>
-      <td align="center"><code>8664 / 16384 B</code></td>
+      <td align="center">Real-time WCH-LinkE A/V streamer (Clear 1-Bit / PDM + PySide6 GUI)</td>
+      <td align="center"><code>1740 / 2048 B</code></td>
+      <td align="center"><code>8348 / 16384 B</code></td>
     </tr>
   </tbody>
 </table>
@@ -351,6 +352,33 @@ python tools/pack_ch8_rom.py path/to/game.ch8 --name MY_GAME
 All 12 games are written from scratch in pure **integer / fixed-point C** (zero floating-point math), use **`rvpc_gfx` `128×64`**, remain completely silent at boot, and compile cleanly with zero warnings inside RVPC IDE or PlatformIO CLI.
 
 <div align="center">
+
+<table>
+  <tr>
+    <th align="center"><code>01-3d-turbo-racer</code></th>
+    <th align="center"><code>02-3d-tunnel-racer</code></th>
+    <th align="center"><code>03-tetris</code></th>
+  </tr>
+  <tr>
+    <td align="center"><img src="./docs/images/screen-3d-turbo-racer.png" width="275" alt="3D Turbo Racer Live VGA Capture" /></td>
+    <td align="center"><img src="./docs/images/screen-3d-tunnel-racer.png" width="275" alt="3D Tunnel Racer Live VGA Capture" /></td>
+    <td align="center"><img src="./docs/images/screen-tetris.png" width="275" alt="Tetris Live VGA Capture" /></td>
+  </tr>
+  <tr>
+    <th align="center"><code>06-space-invaders</code></th>
+    <th align="center"><code>10-asteroids</code></th>
+    <th align="center"><code>12-minesweeper</code></th>
+  </tr>
+  <tr>
+    <td align="center"><img src="./docs/images/screen-space-invaders.png" width="275" alt="Space Invaders Live VGA Capture" /></td>
+    <td align="center"><img src="./docs/images/screen-asteroids.png" width="275" alt="Asteroids Live VGA Capture" /></td>
+    <td align="center"><img src="./docs/images/screen-minesweeper.png" width="275" alt="Minesweeper Live VGA Capture" /></td>
+  </tr>
+</table>
+
+<sub><i>All 6 screenshots above were dumped directly from live CH32V003 SRAM (<code>rvpc_gfx_fb</code>, 128×64 1-bit @ 60 Hz).</i></sub>
+
+<br/><br/>
 
 <table>
   <thead>
@@ -387,19 +415,45 @@ All 12 games are written from scratch in pure **integer / fixed-point C** (zero 
 
 Stream **any video OR audio file** (`MP4`, `MKV`, `AVI`, `MOV`, `WEBM`, `GIF`, `MP3`, `WAV`, `FLAC`, `OGG`, `M4A`, `AAC`) in real time from your PC directly through the **WCH-LinkE programmer** to the running RVPC — **without halting the CH32V003 CPU or dropping VGA sync**.
 
-- **Self-Tagged Stateless `DMDATA0` / `DMDATA1` Mailbox (`0xE00000F4` / `0xE00000F8`):** Every 32-bit packet carries its own type tag (`VIDEO_ABS`, `AUDIO_PDM`, `RETRO_TONE`, `CTRL`), making audio/video cross-corruption or scrambled screens mathematically impossible. Measured live on hardware: **`3,468 / 3,468` (100.00% zero-loss)** interleaved video + audio at **`21.5 FPS`**, **exact 16/16 byte framebuffer match**, and **`max_he = last_he = 1415`**.
+<div align="center">
+
+<table>
+  <tr>
+    <th align="center">Big Buck Bunny (4K AV1 Video) — PC Media Player GUI</th>
+    <th align="center">Big Buck Bunny — Live CH32V003 SRAM VGA Capture</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="./docs/images/screen-media-bbb-gui.png" width="440" alt="Big Buck Bunny playing in RVPC Media Player GUI" /></td>
+    <td align="center"><img src="./docs/images/screen-media-bbb-vga.png" width="440" alt="Big Buck Bunny live RVPC VGA SRAM capture" /></td>
+  </tr>
+  <tr>
+    <th align="center">Beat It (<code>.m4a</code> Audio Visualizer) — PC Media Player GUI</th>
+    <th align="center">Beat It — Live CH32V003 SRAM VGA Capture</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="./docs/images/screen-media-song-gui.png" width="440" alt="Beat It playing in RVPC Media Player GUI" /></td>
+    <td align="center"><img src="./docs/images/screen-media-song-vga.png" width="440" alt="Beat It audio visualizer live RVPC VGA SRAM capture" /></td>
+  </tr>
+</table>
+
+<sub><i>Left: native PySide6 streamer GUI with live telemetry. Right: exact 128×64 framebuffer dumped from running RVPC SRAM.</i></sub>
+
+</div>
+
+<br/>
+
+- **Self-Tagged Stateless `DMDATA0` / `DMDATA1` Mailbox (`0xE00000F4` / `0xE00000F8`):** Every 32-bit packet carries its own type tag (`VIDEO_ABS`, `AUDIO_PDM`, `CTRL`), making audio/video cross-corruption or scrambled screens mathematically impossible. Measured live on hardware: **`3,468 / 3,468` (100.00% zero-loss)** interleaved video + audio at **`21.5 FPS`**, **exact 16/16 byte framebuffer match**, and **`max_he = last_he = 1415`**.
 - **Selectable Audio Modes (Zero Firmware Reflash):**
   - **`Clear 1-Bit` (Default):** Bandpass (`280 Hz–3.4 kHz`) + **Voice Boost** pre-emphasis (`1–3 kHz` vocal clarity) + zero-crossing hysteresis comparator with smooth silence gate (`+13.7 dB` non-harmonic SNR, `2.7×` louder, zero carrier hiss).
   - **`31.5k PDM`:** Gentler continuous `31.475 kHz` 1st-order Sigma-Delta modulator.
-  - **Retro 8-Bit Audio Mode Button:** Leaves **`128×64` video quality 100% unchanged**, while playing **median-smoothed 2-note C64/NES arpeggios**!
   - **`Mute Buzzer` (Max FPS):** Stops all audio packets and dedicates **100% of WCH-LinkE USB bandwidth to video**.
 - **Video Processing & Dithering:**
   - **Bayer 4×4 + Temporal Hysteresis (`Anti-Flicker`):** Stops pixel shimmer and cuts redundant USB traffic by **30–50%** for higher FPS.
   - **Floyd-Steinberg** error diffusion and **Temporal FRC** (4-phase shifting Bayer for virtual grayscale levels at 60 Hz).
   - Live **Brightness**, **Contrast**, and **Auto-CLAHE** local contrast enhancement sliders/toggles.
 - **Zero-Underrun Dual-Container Streaming:** Decodes video and audio from independent container handles with fine `3 ms` pacing and mid-frame interleaving (`0` underruns verified live).
-- **Audio-Only Visualizer:** Opening an MP3/WAV/FLAC file automatically renders a live **128×64 oscilloscope + 16-band FFT spectrum + progress bar** on the TV.
-- **Full Desktop Controls:** Timeline **Seek Slider**, **Play / Pause / Stop**, **Bayer 4×4 vs Floyd-Steinberg** dithering selector, live FPS / KB/s / buffer telemetry, and Preview-only mode without hardware attached.
+- **Audio-Only Visualizer:** Opening an MP3/WAV/FLAC/M4A file automatically renders a live **128×64 oscilloscope + 16-band FFT spectrum + progress bar** on the TV.
+- **Full Desktop Controls:** Timeline **Seek Slider**, **Play / Pause / Stop**, **Bayer 4×4 / Floyd-Steinberg / Temporal FRC** dithering selector, live FPS / KB/s / buffer telemetry, and Preview-only mode without hardware attached.
 
 #### Launching the PC Media Player
 
