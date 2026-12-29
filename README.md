@@ -410,18 +410,23 @@ python projects/04-media-player/pc_player/rvpc_player.py
 
 ## Building & Flashing
 
-### One-Click Launcher (`starter.bat` — Windows)
+### One-Click Desktop Launcher (`starter.bat` — Windows GUI)
 Double-click **`starter.bat`** at the repository root:
-1. Checks and automatically installs any missing PC packages (`PlatformIO`, `CH32V` platform, `PySide6`, `numpy`, `Pillow`, `PyAV`, `OpenCV`) into `.venv` if not already available.
-2. Shows an interactive numbered menu of all **15 projects** (plus any new project you add under `projects/`).
-3. Builds the selected firmware, flashes it to the RVPC via `wlink --erase`, resets the board, and **automatically launches the companion workflow** (for example, opening the **RVPC Media Player GUI** with auto-connect for `04-media-player`).
+1. Checks and automatically installs any missing PC packages (`PlatformIO`, `CH32V` platform, `PySide6`, `numpy`, `Pillow`, `PyAV`, `OpenCV`) into `.venv` on first run.
+2. Launches the modern **RVPC-Projects Launcher GUI** silently via `pythonw.exe` and **automatically closes the terminal window**.
+3. Lets you search, **Build**, **Quick Flash (~2 s)**, or **Build, Flash & Start** any of the **15 projects** — with live output logs and contextual tools (Media Player GUI auto-connect, live SRAM screenshot capture, and `.ch8` ROM packer).
 
-You can also invoke it directly from a terminal:
+<div align="center">
+
+<img src="./docs/images/screen-starter-gui.png" width="760" alt="RVPC-Projects Launcher GUI" /><br/>
+<sub><i>Graphical desktop launcher opened via <code>starter.bat</code> (no lingering terminal window).</i></sub>
+
+</div>
+
+Optional CLI mode is also supported:
 ```bat
 starter.bat --list
-starter.bat 04-media-player
-starter.bat 01-3d-turbo-racer
-starter.bat 02-chip8-emulator
+starter.bat --cli 04-media-player
 ```
 
 ### With RVPC IDE (Recommended for Coding)

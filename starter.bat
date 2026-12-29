@@ -1,13 +1,20 @@
 @echo off
 setlocal EnableDelayedExpansion
-chcp 65001 >nul 2>&1
 
 set "ROOT=%~dp0"
+set "GUI=%ROOT%tools\starter_gui.py"
+set "CLI=%ROOT%tools\starter.py"
 set "VENV=%ROOT%.venv"
 set "VENV_PY=%VENV%\Scripts\python.exe"
+set "VENV_PYW=%VENV%\Scripts\pythonw.exe"
 set "REQ_MEDIA=%ROOT%projects\04-media-player\pc_player\requirements.txt"
 set "CH32V_DIR=%USERPROFILE%\.platformio\platforms\ch32v"
 set "PIO_PENV=%USERPROFILE%\.platformio\penv\Scripts\pio.exe"
+
+:: CLI passthrough mode (--list or --cli)
+set "CLI_MODE=0"
+if /I "%~1"=="--list" set "CLI_MODE=1"
+if /I "%~1"=="--cli" set "CLI_MODE=1"
 
 :: Fast path 1: dedicated .venv already has all required PC packages
 if exist "%VENV_PY%" (
@@ -16,27 +23,38 @@ if exist "%VENV_PY%" (
         "%VENV_PY%" -c "import platformio" >nul 2>&1
         if !errorlevel! equ 0 (
             set "RUN_PY=%VENV_PY%"
-            goto run
+            set "RUN_PYW=%VENV_PYW%"
+            goto launch
         )
         if exist "%PIO_PENV%" (
             set "RUN_PY=%VENV_PY%"
-            goto run
+            set "RUN_PYW=%VENV_PYW%"
+            goto launch
         )
     )
 )
 
 :: Locate Python 3.9+ (PATH first, then Windows py launcher)
 set "SYS_PY="
+set "SYS_PYW="
 where python >nul 2>&1
 if !errorlevel! equ 0 (
     python -c "import sys; raise SystemExit(0 if sys.version_info >= (3,9) else 1)" >nul 2>&1
-    if !errorlevel! equ 0 set "SYS_PY=python"
+    if !errorlevel! equ 0 (
+        set "SYS_PY=python"
+        where pythonw >nul 2>&1
+        if !errorlevel! equ 0 set "SYS_PYW=pythonw"
+    )
 )
 if not defined SYS_PY (
     where py >nul 2>&1
     if !errorlevel! equ 0 (
         py -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3,9) else 1)" >nul 2>&1
-        if !errorlevel! equ 0 set "SYS_PY=py -3"
+        if !errorlevel! equ 0 (
+            set "SYS_PY=py -3"
+            where pyw >nul 2>&1
+            if !errorlevel! equ 0 set "SYS_PYW=pyw -3"
+        )
     )
 )
 if not defined SYS_PY (
@@ -54,22 +72,26 @@ if !errorlevel! equ 0 (
     %SYS_PY% -c "import platformio" >nul 2>&1
     if !errorlevel! equ 0 (
         set "RUN_PY=%SYS_PY%"
-        goto run
+        set "RUN_PYW=%SYS_PYW%"
+        goto launch
     )
     if exist "%PIO_PENV%" (
         set "RUN_PY=%SYS_PY%"
-        goto run
+        set "RUN_PYW=%SYS_PYW%"
+        goto launch
     )
     where pio >nul 2>&1
     if !errorlevel! equ 0 (
         set "RUN_PY=%SYS_PY%"
-        goto run
+        set "RUN_PYW=%SYS_PYW%"
+        goto launch
     )
 )
 
 :: First-time automatic PC package setup into isolated .venv
+chcp 65001 >nul 2>&1
 echo ============================================================================
-echo   RVPC-Projects Starter - Ilk Kurulum
+echo   RVPC-Projects Launcher - Ilk Kurulum
 echo   Gerekli PC paketleri kuruluyor (PlatformIO, PySide6, numpy, PyAV, OpenCV)...
 echo   (Bu islem sadece ilk calistirmada yapilir, yaklasik 1-2 dakika surer.)
 echo ============================================================================
@@ -115,14 +137,25 @@ if not exist "%CH32V_DIR%" (
 )
 
 set "RUN_PY=%VENV_PY%"
+set "RUN_PYW=%VENV_PYW%"
 echo.
-echo Kurulum tamamlandi!
+echo Kurulum tamamlandi! GUI baslatiliyor...
 
-:run
-"%RUN_PY%" "%ROOT%tools\starter.py" %*
-set "EXIT_CODE=!errorlevel!"
-if !EXIT_CODE! neq 0 (
-    echo.
-    echo [INFO] Starter cikis kodu: !EXIT_CODE!
+:launch
+if "%CLI_MODE%"=="1" (
+    chcp 65001 >nul 2>&1
+    "%RUN_PY%" "%CLI%" %*
+    exit /b !errorlevel!
 )
-exit /b !EXIT_CODE!
+
+:: Launch GUI silently via pythonw.exe and exit immediately so terminal window closes
+if defined RUN_PYW (
+    if exist "%RUN_PYW%" (
+        start "" "%RUN_PYW%" "%GUI%" %*
+    ) else (
+        start "" %RUN_PYW% "%GUI%" %*
+    )
+) else (
+    start "" /b %RUN_PY% "%GUI%" %*
+)
+exit /b 0
