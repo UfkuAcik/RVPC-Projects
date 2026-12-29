@@ -378,9 +378,11 @@ class AudioPdmEncoder:
         hpf_hz: float = 280.0,
         lpf_hz: float = 3400.0,
         mode: str = "clear1bit",
+        pre_emphasis: bool = True,
     ) -> None:
         self.sample_rate = float(sample_rate)
         self._mode = mode if mode in ("clear1bit", "pdm") else "clear1bit"
+        self._pre_emphasis = bool(pre_emphasis)
         dt = 1.0 / self.sample_rate
         rc_hp = 1.0 / (2.0 * math.pi * hpf_hz)
         rc_lp = 1.0 / (2.0 * math.pi * lpf_hz)
@@ -390,6 +392,9 @@ class AudioPdmEncoder:
         self._rel = math.exp(-dt / 0.250)   # 250 ms AGC release
         self._gate_step = 1.0 / max(1.0, self.sample_rate * 0.004)  # ~4 ms smooth fade
         self.reset()
+
+    def set_pre_emphasis(self, enabled: bool) -> None:
+        self._pre_emphasis = bool(enabled)
 
     def set_mode(self, mode: str) -> None:
         new_mode = mode if mode in ("clear1bit", "pdm") else "clear1bit"
@@ -403,6 +408,7 @@ class AudioPdmEncoder:
         return self._mode
 
     def reset(self) -> None:
+        self._pe_px = 0.0
         self._hp_px = 0.0
         self._hp_py = 0.0
         self._lp_y = 0.0
@@ -426,6 +432,8 @@ class AudioPdmEncoder:
         att = self._att
         rel = self._rel
         gstep = self._gate_step
+        pe_on = self._pre_emphasis
+        pe_px = self._pe_px
         hp_px = self._hp_px
         hp_py = self._hp_py
         lp_y = self._lp_y
@@ -437,7 +445,14 @@ class AudioPdmEncoder:
         inv_tanh = 1.0 / math.tanh(1.25)
 
         for i in range(n):
-            xi = float(x[i])
+            raw = float(x[i])
+            # 0) Optional vocal pre-emphasis (boosts 1-3 kHz speech clarity)
+            if pe_on:
+                xi = raw - 0.85 * pe_px
+                pe_px = raw
+            else:
+                xi = raw
+                pe_px = raw
             # 1) 280 Hz High-Pass (removes sub-bass/DC)
             hy = hp_a * (hp_py + xi - hp_px)
             hp_px = xi
@@ -482,6 +497,7 @@ class AudioPdmEncoder:
                     bits[i] = 0
                     sd_err = -1.0 - v
 
+        self._pe_px = pe_px
         self._hp_px = hp_px
         self._hp_py = hp_py
         self._lp_y = lp_y
@@ -490,6 +506,196 @@ class AudioPdmEncoder:
         self._sd_err = sd_err
         self._cmp_state = cmp_state
         return np.packbits(bits, bitorder="big").tobytes()
+
+
+class VideoDitherEngine:
+    """Stateful 128x64 monochrome video preprocessor & dithering engine.
+
+    Supports:
+      - Live Brightness (-50..+50), Contrast (0.5..2.0), Auto-CLAHE, and gentle unsharp mask.
+      - Bayer 4x4 with Temporal Hysteresis (cuts shimmer & USB traffic by ~30-55%).
+      - Floyd-Steinberg error diffusion (with optional gentle temporal pre-blend).
+      - Temporal FRC (4-phase shifting Bayer 4x4 for virtual grayscale levels at 60 Hz).
+    """
+
+    _FRC_SHIFTS = ((0, 0), (2, 2), (0, 2), (2, 0))
+
+    def __init__(self) -> None:
+        import numpy as np
+
+        self._bayer_base = (np.array([
+            [ 0,  8,  2, 10],
+            [12,  4, 14,  6],
+            [ 3, 11,  1,  9],
+            [15,  7, 13,  5],
+        ], dtype=np.float32) + 0.5) * (255.0 / 16.0)
+        self._bayer_tile = np.tile(self._bayer_base, (16, 32))
+        self._frc_tiles = [
+            np.tile(np.roll(np.roll(self._bayer_base, dy, axis=0), dx, axis=1), (16, 32))
+            for (dy, dx) in self._FRC_SHIFTS
+        ]
+        self._clahe = None
+        self.reset()
+
+    def reset(self) -> None:
+        self._prev_bits = None
+        self._prev_gray = None
+        self._frc_idx = 0
+
+    def preprocess(
+        self,
+        img_pil,
+        brightness: int = 0,
+        contrast: float = 1.18,
+        auto_clahe: bool = False,
+        sharpen: bool = False,
+    ):
+        import numpy as np
+        from PIL import Image
+
+        gray = img_pil.convert("L")
+        iw, ih = gray.size
+        if iw == 0 or ih == 0:
+            return np.zeros((64, 128), dtype=np.uint8)
+        scale = min(128.0 / iw, 64.0 / ih)
+        nw = max(1, min(128, int(round(iw * scale))))
+        nh = max(1, min(64, int(round(ih * scale))))
+        resized = gray.resize((nw, nh), Image.Resampling.BILINEAR)
+        canvas = Image.new("L", (128, 64), 0)
+        canvas.paste(resized, ((128 - nw) // 2, (64 - nh) // 2))
+        arr = np.asarray(canvas, dtype=np.uint8)
+
+        if auto_clahe or sharpen:
+            import cv2
+
+            if auto_clahe:
+                if self._clahe is None:
+                    self._clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(4, 4))
+                arr = self._clahe.apply(arr)
+            if sharpen:
+                blur = cv2.GaussianBlur(arr, (3, 3), 0.8)
+                arr = cv2.addWeighted(arr, 1.35, blur, -0.35, 0)
+
+        f = arr.astype(np.float32)
+        f = (f - 127.5) * float(contrast) + 127.5 + float(brightness) * 2.0
+        return np.clip(f, 0.0, 255.0).astype(np.uint8)
+
+    def dither(self, gray_128x64, mode: str = "bayer", anti_flicker: bool = True) -> bytes:
+        import numpy as np
+
+        img = np.asarray(gray_128x64, dtype=np.float32)
+        if mode == "frc":
+            # Virtual grayscale: cycle 4 Bayer phase shifts (bypasses hysteresis)
+            tile = self._frc_tiles[self._frc_idx & 3]
+            self._frc_idx = (self._frc_idx + 1) & 3
+            bits = (img > tile).astype(np.uint8)
+            self._prev_bits = bits
+            self._prev_gray = img
+            return np.packbits(bits, axis=1, bitorder="big").tobytes()
+
+        if mode == "floyd":
+            if anti_flicker and self._prev_gray is not None:
+                # Suppress tiny pixel jitter before error diffusion
+                delta = np.abs(img - self._prev_gray)
+                img = np.where(delta < 10.0, self._prev_gray, img)
+            self._prev_gray = img.copy()
+            buf = img.copy()
+            bits = np.zeros((64, 128), dtype=np.uint8)
+            for y in range(64):
+                row = buf[y]
+                for x in range(128):
+                    old = row[x]
+                    new = 255.0 if old >= 128.0 else 0.0
+                    bits[y, x] = 1 if new > 0.0 else 0
+                    err = (old - new) * 0.0625
+                    if x + 1 < 128:
+                        row[x + 1] += err * 7.0
+                    if y + 1 < 64:
+                        nrow = buf[y + 1]
+                        if x > 0:
+                            nrow[x - 1] += err * 3.0
+                        nrow[x] += err * 5.0
+                        if x + 1 < 128:
+                            nrow[x + 1] += err
+            self._prev_bits = bits
+            return np.packbits(bits, axis=1, bitorder="big").tobytes()
+
+        # Default: Bayer 4x4 with optional temporal hysteresis (anti-flicker + higher FPS!)
+        tile = self._bayer_tile
+        if anti_flicker and self._prev_bits is not None:
+            hyst = 14.0
+            turn_on = img > (tile + hyst)
+            turn_off = img < (tile - hyst)
+            bits = np.where(turn_on, 1, np.where(turn_off, 0, self._prev_bits)).astype(np.uint8)
+        else:
+            bits = (img > tile).astype(np.uint8)
+        self._prev_bits = bits
+        self._prev_gray = img
+        return np.packbits(bits, axis=1, bitorder="big").tobytes()
+
+
+class RetroChiptuneExtractor:
+    """Enhanced Retro 8-bit pitch extractor with 3-frame median smoothing & 2-note C64/NES arpeggio."""
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self._hist = []
+        self._arp_step = 0
+
+    @staticmethod
+    def _quantize_hz(freq_hz: float) -> int:
+        if freq_hz <= 0.0:
+            return 0
+        midi = round(69.0 + 12.0 * math.log2(max(freq_hz, 55.0) / 440.0))
+        midi = max(45, min(93, midi))
+        return int(round(440.0 * (2.0 ** ((midi - 69.0) / 12.0))))
+
+    def extract(self, samples_f32, src_rate: int) -> int:
+        import numpy as np
+
+        x = np.asarray(samples_f32, dtype=np.float32)
+        if x.size < 64:
+            return 0
+        rms = float(np.sqrt(np.mean(x * x)))
+        if rms < 0.028:
+            self._hist.clear()
+            return 0
+
+        win = x * np.hanning(x.size).astype(np.float32)
+        spec = np.abs(np.fft.rfft(win))
+        freqs = np.fft.rfftfreq(x.size, d=1.0 / float(src_rate))
+        mask = (freqs >= 140.0) & (freqs <= 2200.0)
+        if not np.any(mask):
+            return 0
+        sub_spec = spec[mask]
+        sub_freq = freqs[mask]
+        i1 = int(np.argmax(sub_spec))
+        p1 = float(sub_spec[i1])
+        f1 = self._quantize_hz(float(sub_freq[i1]))
+
+        # Median smoothing over 3 frames reduces single-frame pitch jitter
+        self._hist.append(f1)
+        if len(self._hist) > 3:
+            self._hist.pop(0)
+        s_hist = sorted(self._hist)
+        f_main = s_hist[len(s_hist) // 2]
+
+        # Look for secondary distinct harmony peak (>= 3 semitones away, >= 35% magnitude)
+        ratio = np.maximum(sub_freq / max(f_main, 1.0), max(f_main, 1.0) / np.maximum(sub_freq, 1.0))
+        harm_mask = ratio >= 1.189  # 2^(3/12) = minor 3rd
+        f_second = 0
+        if np.any(harm_mask):
+            cand_spec = np.where(harm_mask, sub_spec, 0.0)
+            i2 = int(np.argmax(cand_spec))
+            if float(cand_spec[i2]) >= 0.35 * p1:
+                f_second = self._quantize_hz(float(sub_freq[i2]))
+
+        self._arp_step ^= 1
+        if f_second and self._arp_step == 1:
+            return f_second
+        return f_main
 
 
 def extract_retro_freq(samples_f32, src_rate: int) -> int:
