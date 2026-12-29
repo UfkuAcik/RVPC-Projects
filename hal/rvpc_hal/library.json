@@ -1,0 +1,14 @@
+{
+  "name": "rvpc_hal",
+  "version": "1.0.0",
+  "description": "Clean-room MIT Hardware Abstraction Layer for the Olimex RVPC (CH32V003J4M6): zero-jitter 640x480@60Hz VGA, PS/2 Set-2 keyboard, non-blocking musical buzzer, and 48 MHz SysTick utilities.",
+  "license": "MIT",
+  "frameworks": ["noneos-sdk"],
+  "platforms": ["ch32v"],
+  "headers": ["rvpc_hal.h"],
+  "build": {
+    "includeDir": "include",
+    "srcDir": "src",
+    "libArchive": false
+  }
+}

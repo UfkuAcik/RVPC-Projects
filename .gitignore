@@ -1,0 +1,14 @@
+# PlatformIO build artifacts
+.pio/
+**/.pio/
+
+# Python caches
+__pycache__/
+*.pyc
+*.pyo
+
+# IDE / OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
