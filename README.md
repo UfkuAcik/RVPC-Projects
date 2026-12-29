@@ -387,11 +387,9 @@ All 12 games are written from scratch in pure **integer / fixed-point C** (zero 
 
 Stream **any video OR audio file** (`MP4`, `MKV`, `AVI`, `MOV`, `WEBM`, `GIF`, `MP3`, `WAV`, `FLAC`, `OGG`, `M4A`, `AAC`) in real time from your PC directly through the **WCH-LinkE programmer** to the running RVPC — **without halting the CH32V003 CPU or dropping VGA sync**.
 
-- **Non-Halting `DMDATA0` / `DMDATA1` Mailbox (`0xE00000F4` / `0xE00000F8`):** Measured live on hardware at **`3,636–4,264 pkts/s` (~11–12.5 KB/s payload), `65.0 FPS` delta video, `1678/1678` (100.0% zero-loss delivery)** with only **5 CPU cycles** max HSync spread (`HE: 1414..1419`).
+- **Self-Tagged Stateless `DMDATA0` / `DMDATA1` Mailbox (`0xE00000F4` / `0xE00000F8`):** Every 32-bit packet carries its own type tag (`VIDEO_ABS`, `AUDIO_PDM`, `RETRO_TONE`, `CTRL`), making audio/video cross-corruption or scrambled screens mathematically impossible. Measured live on hardware: **`3,468 / 3,468` (100.00% zero-loss)** interleaved video + audio at **`21.5 FPS`**, **exact 16/16 byte framebuffer match**, and **`max_he = last_he = 1415`**.
 - **Two Instant Audio Modes:**
-  - **HQ Audio (Two Selectable Modes):**
-    - **`Clean PWM` (Default):** **`31.475 kHz` overlapped ultrasonic hardware-timed PWM** fed by **`7,869 Hz` 6-bit packed PCM** (220 Hz HPF + AGC dynamic boost + silence noise gate + mid-frame interleaving; `~26 dB` in-band SNR vs `1.1 dB`, dead silent during pauses).
-    - **`Loud 31.5k SDM`:** Zero-wait continuous gated `31.475 kHz` Sigma-Delta modulator (full `5 Vpp` swing for louder buzzer output with silent noise gating).
+  - **HQ Audio (`31.475 kHz` 1-Bit PDM, Default):** Full `5 Vpp` loudness with **zero busy-wait** in `TIM2_IRQHandler`. PC-side mastering applies a **250 Hz HPF**, **3.8 kHz LPF**, **soft-knee AGC + `tanh` limiter**, **smooth silence gate** (`0x00` dead silence during pauses), and **continuous 1st-order Sigma-Delta** (no chunk-reset buzz; **`15.7 dB` VoiceSNR** vs `1.1 dB`).
   - **Retro 8-Bit Audio Mode Button:** Leaves **`128×64` video quality 100% unchanged**, while switching audio to real-time FFT pitch extraction quantized onto semitones → nostalgic square-wave *beep/boop* chiptune buzzer playback!
 - **Audio-Only Visualizer:** Opening an MP3/WAV/FLAC file automatically renders a live **128×64 oscilloscope + 16-band FFT spectrum + progress bar** on the TV.
 - **Full Desktop Controls:** Timeline **Seek Slider**, **Play / Pause / Stop**, **Bayer 4×4 vs Floyd-Steinberg** dithering selector, live FPS / KB/s / buffer telemetry, and Preview-only mode without hardware attached.

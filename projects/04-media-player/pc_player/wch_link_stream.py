@@ -1,12 +1,15 @@
 """
 wch_link_stream.py - Non-halting WCH-LinkE USB bulk streamer for CH32V003 DMDATA0/DMDATA1.
 
-Streams 128x64 1-bit delta-compressed video frames and either:
-  - HQ 1-bit Sigma-Delta PDM audio (15.738 kHz or 31.475 kHz), OR
-  - Retro 8-bit square-wave tone commands (pitch-extracted beep/boop chiptune)
-directly into a running Olimex RVPC without halting the CPU or disrupting VGA sync.
+Uses a SELF-TAGGED STATELESS packet protocol so audio bytes can NEVER corrupt the
+framebuffer and video bytes can NEVER enter the buzzer audio ring:
+  Bit 31: toggle (flips on every packet)
+  Bits 30..29 (ptype):
+    0 = VIDEO_ABS  : bits[28:20] = 9-bit slot (0..511), bits[15:0] = 2 raw FB bytes (LE)
+    1 = AUDIO_PDM  : bits[23:0]  = 3 raw 31.475 kHz 1-bit PDM bytes (MSB-first)
+    2 = RETRO_TONE : bits[12:0]  = freq_hz, bits[25:13] = dur_ms
+    3 = CTRL       : bits[28:25] = cmd (0=NOP, 1=MUTE, 2=CLEAR_FB), bits[24:0] = arg
 
-Uses libusb-1.0 via ctypes (auto-locates bundled DLL in RVPC-IDE or system library).
 License: MIT
 """
 
@@ -14,7 +17,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
-import os
+import math
 import shutil
 import time
 from pathlib import Path
@@ -28,30 +31,28 @@ EP_IN = 0x81
 DM_DATA0 = 0x04
 DM_DATA1 = 0x05
 
-# Protocol commands (bit 30 = 1, bits 29..26 = cmd)
-CMD_NOP        = 0
-CMD_SEEK_FB    = 1
-CMD_AUDIO_PCM  = 2
-CMD_AUDIO_PDM  = 2  # alias for backwards compatibility
-CMD_RETRO_TONE = 3
-CMD_AUDIO_MUTE = 4
-CMD_CLEAR_FB   = 5
-CMD_SKIP_FB    = 6
+# Self-tagged packet types (bits 30..29)
+PTYPE_VIDEO_ABS  = 0
+PTYPE_AUDIO_PDM  = 1
+PTYPE_RETRO_TONE = 2
+PTYPE_CTRL       = 3
+
+# CTRL sub-commands
+CTRL_NOP      = 0
+CTRL_MUTE     = 1
+CTRL_CLEAR_FB = 2
 
 
 def _find_libusb() -> str:
     """Locate libusb-1.0 shared library on Windows or Linux."""
     candidates = []
-    # Check relative RVPC-IDE repo next to RVPC-Projects
     here = Path(__file__).resolve()
     for parent in list(here.parents)[:6]:
         candidates.append(parent / "RVPC-IDE" / "GUI-IDE" / "Src" / "tools" / "minichlink" / "libusb-1.0.dll")
         candidates.append(parent / "GUI-IDE" / "Src" / "tools" / "minichlink" / "libusb-1.0.dll")
-    # PlatformIO bundled WCH / minichlink libusb-1.0.dll (works standalone without RVPC-IDE)
     pio_pkg = Path.home() / ".platformio" / "packages"
     candidates.append(pio_pkg / "tool-openocd-riscv-wch" / "bin" / "libusb-1.0.dll")
     candidates.append(pio_pkg / "tool-minichlink" / "libusb-1.0.dll")
-    # Explicit common Windows path fallback
     candidates.append(Path(r"D:\01_Dosyalarim\Projeler\Diger\RVPC-IDE\GUI-IDE\Src\tools\minichlink\libusb-1.0.dll"))
     candidates.append(Path(r"C:\Windows\System32\libusb-1.0.dll"))
 
@@ -67,12 +68,12 @@ def _find_libusb() -> str:
         if p:
             return p
     raise FileNotFoundError(
-        "libusb-1.0 library not found. Install libusb or ensure RVPC-IDE's libusb-1.0.dll is available."
+        "libusb-1.0 library not found. Install libusb or ensure PlatformIO/RVPC-IDE is installed."
     )
 
 
 class WchLinkStreamer:
-    """Non-halting DMDATA0/DMDATA1 mailbox client over WCH-LinkE USB bulk endpoints."""
+    """Non-halting stateless DMDATA0/DMDATA1 client over WCH-LinkE USB bulk endpoints."""
 
     def __init__(self, libusb_path: Optional[str] = None, timeout_ms: int = 200) -> None:
         self._lib_path = libusb_path or _find_libusb()
@@ -82,8 +83,6 @@ class WchLinkStreamer:
         self._devh = ctypes.c_void_p()
         self._timeout_ms = int(timeout_ms)
         self._toggle = 0
-        self._target_mode: Optional[str] = None  # "video" or "audio"
-        self._audio_submode: Optional[int] = None
         self._tx_buf = (ctypes.c_ubyte * 16)()
         self._rx_buf = (ctypes.c_ubyte * 64)()
         self._xfer = ctypes.c_int(0)
@@ -122,10 +121,7 @@ class WchLinkStreamer:
         return bool(self._devh.value)
 
     def connect(self) -> Tuple[int, int]:
-        """Open WCH-LinkE (1A86:8010) and attach NON-HALTINGLY so VGA keeps running.
-
-        Returns initial DMDATA1 telemetry tuple (ring_used, rx_count).
-        """
+        """Attach to WCH-LinkE (1A86:8010) and resume CH32V003 cleanly without halting VGA."""
         if self.connected:
             self.disconnect()
 
@@ -148,7 +144,6 @@ class WchLinkStreamer:
             self.disconnect()
             raise RuntimeError(f"Cannot claim WCH-LinkE USB interface 0 (code {rc}). Close wlink/RVPC-IDE.")
 
-        # Attach to WCH-LinkE (SWIO) & resume CH32V003 cleanly without halting VGA
         self._usb_cmd(b"\x81\x0d\x01\x01")
         self._usb_cmd(b"\x81\x0c\x02\x09\x01")
         resp = self._usb_cmd(b"\x81\x0d\x01\x02")
@@ -161,17 +156,14 @@ class WchLinkStreamer:
         self.dm_write(0x10, 0x40000001)
         time.sleep(0.03)
 
-        # Read DMDATA0 once to synchronize our toggle bit with firmware's current state
         d0 = self.dm_read(DM_DATA0)
         self._toggle = (d0 >> 31) & 1
-        self._target_mode = None
-        self._audio_submode = None
         self._prev_fb = None
         self.tx_packets = 0
         self.tx_bytes = 0
 
-        # Wake firmware out of waiting screen cleanly (first packet triggers 1024B clear)
-        self.send_cmd(CMD_NOP, 0)
+        # Wake firmware out of waiting screen cleanly (first packet clears 1024B FB)
+        self.send_nop()
         time.sleep(0.03)
         d1 = self.dm_read(DM_DATA1)
         return (d1 >> 24) & 0xFF, d1 & 0xFFFF
@@ -197,8 +189,6 @@ class WchLinkStreamer:
             except Exception:
                 pass
             self._ctx = ctypes.c_void_p()
-        self._target_mode = None
-        self._audio_submode = None
 
     def _usb_cmd(self, payload: bytes) -> bytes:
         n = len(payload)
@@ -226,7 +216,7 @@ class WchLinkStreamer:
         self._tx_buf[5] = (val >> 16) & 0xFF
         self._tx_buf[6] = (val >> 8) & 0xFF
         self._tx_buf[7] = val & 0xFF
-        self._tx_buf[8] = 0x02  # op 2 = write
+        self._tx_buf[8] = 0x02
         rc = self._lib.libusb_bulk_transfer(
             self._devh, EP_OUT, self._tx_buf, 9, ctypes.byref(self._xfer), self._timeout_ms
         )
@@ -247,7 +237,7 @@ class WchLinkStreamer:
         self._tx_buf[5] = 0
         self._tx_buf[6] = 0
         self._tx_buf[7] = 0
-        self._tx_buf[8] = 0x01  # op 1 = read
+        self._tx_buf[8] = 0x01
         rc = self._lib.libusb_bulk_transfer(
             self._devh, EP_OUT, self._tx_buf, 9, ctypes.byref(self._xfer), self._timeout_ms
         )
@@ -261,72 +251,40 @@ class WchLinkStreamer:
         r = self._rx_buf
         return (r[4] << 24) | (r[5] << 16) | (r[6] << 8) | r[7]
 
-    def _send_word(self, word_no_toggle: int) -> None:
+    def _send_packet(self, ptype: int, body: int) -> None:
         self._toggle ^= 1
-        word = ((self._toggle & 1) << 31) | (word_no_toggle & 0x7FFFFFFF)
+        word = ((self._toggle & 1) << 31) | ((ptype & 3) << 29) | (body & 0x1FFFFFFF)
         self.dm_write(DM_DATA0, word)
         self.tx_packets += 1
-        self.tx_bytes += 3
+        self.tx_bytes += 2 if ptype == PTYPE_VIDEO_ABS else 3
 
-    def send_cmd(self, cmd: int, arg: int = 0) -> None:
-        self._send_word(0x40000000 | ((cmd & 0x0F) << 26) | (arg & 0x03FFFFFF))
+    def send_nop(self) -> None:
+        self._send_packet(PTYPE_CTRL, (CTRL_NOP << 25))
 
     def send_mute(self) -> None:
-        self._audio_submode = None
-        self.send_cmd(CMD_AUDIO_MUTE, 0)
+        self._send_packet(PTYPE_CTRL, (CTRL_MUTE << 25))
 
     def send_clear(self, fill_byte: int = 0x00) -> None:
-        self.send_cmd(CMD_CLEAR_FB, fill_byte & 0xFF)
-        time.sleep(0.015)  # allow CH32V003 to complete 1024-byte clear loop
-        self._target_mode = "video"
+        self._send_packet(PTYPE_CTRL, (CTRL_CLEAR_FB << 25) | (fill_byte & 0xFF))
+        time.sleep(0.015)
         self._prev_fb = bytearray([fill_byte & 0xFF] * 1024)
 
     def send_retro_tone(self, freq_hz: int, dur_ms: int) -> None:
         f = max(0, min(8191, int(freq_hz)))
         d = max(0, min(8191, int(dur_ms)))
-        self.send_cmd(CMD_RETRO_TONE, (d << 13) | f)
+        self._send_packet(PTYPE_RETRO_TONE, (d << 13) | f)
 
-    def send_pcm6_samples(self, samples_u8, rate_div: int = 4, loud_sdm: bool = False) -> int:
-        """Send 6-bit unsigned PCM samples (0..63), 4 samples per 24-bit USB packet.
-
-        loud_sdm=False -> Clean 31.475 kHz ultrasonic hardware PWM
-        loud_sdm=True  -> Loud 31.475 kHz continuous gated Sigma-Delta (full 5Vpp)
-        Returns number of USB packets sent.
-        """
-        n = (len(samples_u8) // 4) * 4
+    def send_pdm_bytes(self, data: bytes) -> int:
+        """Send raw 31.475 kHz 1-bit PDM bytes, 3 bytes per self-tagged packet."""
+        n = (len(data) // 3) * 3
         if n <= 0:
             return 0
-        arg = max(1, min(15, int(rate_div))) | (0x10 if loud_sdm else 0)
-        if self._target_mode != "audio" or self._audio_submode != arg:
-            self.send_cmd(CMD_AUDIO_PCM, arg)
-            self._target_mode = "audio"
-            self._audio_submode = arg
         sent = 0
-        for i in range(0, n, 4):
-            s0 = int(samples_u8[i]) & 0x3F
-            s1 = int(samples_u8[i + 1]) & 0x3F
-            s2 = int(samples_u8[i + 2]) & 0x3F
-            s3 = int(samples_u8[i + 3]) & 0x3F
-            self._send_word(s0 | (s1 << 6) | (s2 << 12) | (s3 << 18))
-            sent += 1
-        return sent
-
-    def send_pdm_bytes(self, data: bytes, rate_div: int = 2) -> int:
-        """Legacy helper: sends raw bytes packed 3/pkt under CMD_AUDIO_PCM."""
-        if not data:
-            return 0
-        if self._target_mode != "audio":
-            self.send_cmd(CMD_AUDIO_PCM, rate_div & 0x0F)
-            self._target_mode = "audio"
-        n = len(data)
-        sent = 0
-        i = 0
-        while i < n:
+        for i in range(0, n, 3):
             b0 = data[i]
-            b1 = data[i + 1] if i + 1 < n else 0
-            b2 = data[i + 2] if i + 2 < n else 0
-            self._send_word(b0 | (b1 << 8) | (b2 << 16))
-            i += 3
+            b1 = data[i + 1]
+            b2 = data[i + 2]
+            self._send_packet(PTYPE_AUDIO_PDM, b0 | (b1 << 8) | (b2 << 16))
             sent += 1
         return sent
 
@@ -335,66 +293,29 @@ class WchLinkStreamer:
         fb1024: bytes,
         force_full: bool = False,
         interleave_cb: Optional[Callable[[], None]] = None,
-        interleave_every: int = 28,
+        interleave_every: int = 16,
     ) -> int:
-        """Send a 1024-byte 128x64 1-bit framebuffer using sparse delta + 6-bit skip packing.
+        """Send changed 2-byte slots (0..511) using self-tagged absolute VIDEO_ABS packets.
 
-        If interleave_cb is supplied, invokes it every interleave_every USB packets
-        and automatically re-seeks back into VIDEO mode if the callback sent audio.
-        Returns number of USB packets sent.
+        Zero seek/mode-switch state: audio packets interleaved via interleave_cb can NEVER
+        touch the framebuffer or scramble the TV image.
         """
         if len(fb1024) != 1024:
             raise ValueError(f"Expected 1024-byte framebuffer, got {len(fb1024)}")
 
-        def _maybe_interleave(pkt_count: int, next_idx: int) -> int:
-            if interleave_cb is None or pkt_count == 0 or (pkt_count % interleave_every) != 0:
-                return 0
-            interleave_cb()
-            if self._target_mode != "video":
-                self.send_cmd(CMD_SEEK_FB, next_idx & 0x3FF)
-                self._target_mode = "video"
-                return 1
-            return 0
-
         prev = self._prev_fb
-        if force_full or prev is None:
-            self.send_cmd(CMD_SEEK_FB, 0)
-            self._target_mode = "video"
-            pkts = 1
-            for i in range(0, 1024, 3):
-                b0 = fb1024[i]
-                b1 = fb1024[i + 1] if i + 1 < 1024 else fb1024[0]
-                b2 = fb1024[i + 2] if i + 2 < 1024 else fb1024[1]
-                self._send_word(b0 | (b1 << 8) | (b2 << 16))
-                pkts += 1
-                pkts += _maybe_interleave(pkts, i + 3)
-            self._prev_fb = bytearray(fb1024)
-            return pkts
-
-        self.send_cmd(CMD_SEEK_FB, 0)
-        self._target_mode = "video"
-        cur = 0
-        pkts = 1
-
-        i = 0
-        while i < 1024:
-            if fb1024[i] == prev[i]:
-                i += 1
+        full = force_full or prev is None
+        pkts = 0
+        for slot in range(512):
+            off = slot * 2
+            b0 = fb1024[off]
+            b1 = fb1024[off + 1]
+            if not full and b0 == prev[off] and b1 == prev[off + 1]:
                 continue
-            gap = i - cur
-            while gap > 63:
-                self.send_cmd(CMD_SKIP_FB, gap)
-                pkts += 1
-                cur = i
-                gap = 0
-            b0 = fb1024[i]
-            b1 = fb1024[i + 1] if i + 1 < 1024 else fb1024[(i + 1) & 1023]
-            b2 = fb1024[i + 2] if i + 2 < 1024 else fb1024[(i + 2) & 1023]
-            self._send_word(((gap & 0x3F) << 24) | b0 | (b1 << 8) | (b2 << 16))
+            self._send_packet(PTYPE_VIDEO_ABS, (slot << 20) | (b1 << 8) | b0)
             pkts += 1
-            i += 3
-            cur = i
-            pkts += _maybe_interleave(pkts, cur)
+            if interleave_cb is not None and (pkts % interleave_every) == 0:
+                interleave_cb()
 
         self._prev_fb = bytearray(fb1024)
         return pkts
@@ -411,7 +332,6 @@ def dither_frame_1bit(gray_128x64, ordered: bool = False) -> bytes:
 
     img = np.asarray(gray_128x64, dtype=np.float32)
     if ordered:
-        # 4x4 Bayer ordered dithering (crisp, fast, zero temporal flicker)
         bayer = (np.array([
             [ 0,  8,  2, 10],
             [12,  4, 14,  6],
@@ -421,7 +341,6 @@ def dither_frame_1bit(gray_128x64, ordered: bool = False) -> bytes:
         tile = np.tile(bayer, (16, 32))
         bits = (img > tile).astype(np.uint8)
     else:
-        # Fast Floyd-Steinberg error diffusion (best static/photo detail)
         buf = img.copy()
         bits = np.zeros((64, 128), dtype=np.uint8)
         for y in range(64):
@@ -430,7 +349,7 @@ def dither_frame_1bit(gray_128x64, ordered: bool = False) -> bytes:
                 old = row[x]
                 new = 255.0 if old >= 128.0 else 0.0
                 bits[y, x] = 1 if new > 0.0 else 0
-                err = (old - new) * 0.0625  # /16
+                err = (old - new) * 0.0625
                 if x + 1 < 128:
                     row[x + 1] += err * 7.0
                 if y + 1 < 64:
@@ -443,117 +362,109 @@ def dither_frame_1bit(gray_128x64, ordered: bool = False) -> bytes:
     return np.packbits(bits, axis=1, bitorder="big").tobytes()
 
 
-class AudioPcmEncoder:
-    """Stateful 6-bit ultrasonic-PWM audio encoder (220 Hz HPF + AGC + noise gate).
+class AudioPdmEncoder:
+    """Stateful 31.475 kHz 1-bit Sigma-Delta PDM mastering encoder.
 
-    Outputs unsigned 6-bit integers (0..63) where 0 = gated silence (PC4 LOW, zero hiss)
-    and 1..63 = active audio waveform centered at 32 for 31.475 kHz hardware-timed PWM.
+    Pipeline:
+      1. 250 Hz 1st-order HPF (removes piezo-wasting sub-bass & DC)
+      2. 3.8 kHz 1st-order LPF (band-limits cleanly to voice/music sweet spot)
+      3. Soft-knee AGC (target env ~0.45, max gain 8x) + tanh limiter (loud & clear!)
+      4. Smooth silence gate (fades modulation cleanly to 0x00 during quiet gaps)
+      5. Continuous 1st-order Sigma-Delta error-feedback modulator (zero chunk buzz!)
     """
 
-    def __init__(self, sample_rate: int = 7869, hpf_hz: float = 220.0) -> None:
-        import math
-
+    def __init__(self, sample_rate: int = 31475, hpf_hz: float = 250.0, lpf_hz: float = 3800.0) -> None:
         self.sample_rate = float(sample_rate)
         dt = 1.0 / self.sample_rate
-        rc = 1.0 / (2.0 * math.pi * hpf_hz)
-        self._hp_alpha = rc / (rc + dt)
-        self._att = math.exp(-dt / 0.015)   # 15 ms attack
-        self._rel = math.exp(-dt / 0.250)   # 250 ms release
+        rc_hp = 1.0 / (2.0 * math.pi * hpf_hz)
+        rc_lp = 1.0 / (2.0 * math.pi * lpf_hz)
+        self._hp_alpha = rc_hp / (rc_hp + dt)
+        self._lp_alpha = dt / (rc_lp + dt)
+        self._att = math.exp(-dt / 0.015)   # 15 ms AGC attack
+        self._rel = math.exp(-dt / 0.250)   # 250 ms AGC release
+        self._gate_step = 1.0 / max(1.0, self.sample_rate * 0.004)  # ~4 ms smooth fade
         self.reset()
 
     def reset(self) -> None:
-        self._prev_x = 0.0
-        self._prev_y = 0.0
+        self._hp_px = 0.0
+        self._hp_py = 0.0
+        self._lp_y = 0.0
         self._env = 0.0
+        self._gate = 0.0
+        self._sd_err = 0.0
 
-    def encode(self, samples_f32):
-        """Process mono float32 PCM chunk -> list/array of uint8 values in 0..63."""
-        import math
+    def encode(self, samples_f32) -> bytes:
+        """Encode mono float32 PCM samples (truncated to multiple of 8) to MSB-first PDM bytes."""
         import numpy as np
 
         x = np.asarray(samples_f32, dtype=np.float32)
-        n = x.size
-        if n == 0:
-            return np.zeros(0, dtype=np.uint8)
+        n = (x.size // 8) * 8
+        if n <= 0:
+            return b""
 
-        out = np.empty(n, dtype=np.uint8)
-        alpha = self._hp_alpha
+        bits = np.zeros(n, dtype=np.uint8)
+        hp_a = self._hp_alpha
+        lp_a = self._lp_alpha
         att = self._att
         rel = self._rel
-        px = self._prev_x
-        py = self._prev_y
+        gstep = self._gate_step
+        hp_px = self._hp_px
+        hp_py = self._hp_py
+        lp_y = self._lp_y
         env = self._env
-        inv_tanh = 1.0 / math.tanh(1.35)
+        gate = self._gate
+        sd_err = self._sd_err
+        inv_tanh = 1.0 / math.tanh(1.3)
 
         for i in range(n):
             xi = float(x[i])
-            # 1st-order ~220 Hz high-pass filter removes piezo-wasting sub-bass & DC
-            yi = alpha * (py + xi - px)
-            px = xi
-            py = yi
-
-            # Smooth RMS-like envelope follower
-            ay = abs(yi)
+            # 1) 250 Hz High-Pass
+            hy = hp_a * (hp_py + xi - hp_px)
+            hp_px = xi
+            hp_py = hy
+            # 2) 3.8 kHz Low-Pass
+            lp_y += lp_a * (hy - lp_y)
+            # 3) Envelope follower
+            ay = abs(lp_y)
             if ay > env:
                 env = att * env + (1.0 - att) * ay
             else:
                 env = rel * env + (1.0 - rel) * ay
-
-            # Dead-silent noise gate (no carrier hiss during quiet gaps)
+            # 4) Smooth silence gate (zero carrier hiss & zero pop!)
             if env < 0.006:
-                out[i] = 0
-                continue
+                if gate > 0.0:
+                    gate = max(0.0, gate - gstep)
+                if gate == 0.0:
+                    sd_err = 0.0
+                    continue  # emits 0 bit -> 0x00 dead silence
+            else:
+                if gate < 1.0:
+                    gate = min(1.0, gate + gstep * 2.0)
 
-            # Soft-knee AGC boosts faint voice/music up to 8x with tanh limiter
-            gain = min(8.0, 0.42 / max(env, 0.02))
-            shaped = math.tanh(yi * gain * 1.35) * inv_tanh
-            v = int(round(32.0 + 31.0 * shaped))
-            if v < 1:
-                v = 1
-            elif v > 63:
-                v = 63
-            out[i] = v
+            # 5) Soft-knee AGC + tanh soft limiter -> full 5Vpp usable modulation
+            gain = min(8.0, 0.45 / max(env, 0.02))
+            u = 0.80 * math.tanh(lp_y * gain * 1.3) * inv_tanh * gate
 
-        self._prev_x = px
-        self._prev_y = py
+            # 6) Continuous 1st-order Sigma-Delta error-feedback modulator
+            v = u - sd_err
+            if v >= 0.0:
+                bits[i] = 1
+                sd_err = 1.0 - v
+            else:
+                bits[i] = 0
+                sd_err = -1.0 - v
+
+        self._hp_px = hp_px
+        self._hp_py = hp_py
+        self._lp_y = lp_y
         self._env = env
-        return out
-
-
-def pcm_to_pdm_bytes(samples_f32, src_rate: int, pdm_rate: int = 15738) -> bytes:
-    """Legacy helper kept for reference."""
-    import numpy as np
-
-    pcm = np.asarray(samples_f32, dtype=np.float32)
-    if pcm.size == 0:
-        return b""
-    peak = float(np.max(np.abs(pcm)))
-    if peak > 1e-4:
-        pcm = np.clip(pcm / max(peak, 0.35), -0.95, 0.95)
-    target_len = max(1, int(round(pcm.size * (pdm_rate / float(src_rate)))))
-    if target_len != pcm.size:
-        xs = np.linspace(0.0, float(pcm.size - 1), target_len, dtype=np.float32)
-        pcm = np.interp(xs, np.arange(pcm.size, dtype=np.float32), pcm)
-
-    # First-order Sigma-Delta modulator -> 1-bit stream in [0, 1]
-    u = 0.5 * (pcm + 1.0)
-    out = np.empty(target_len, dtype=np.uint8)
-    acc = 0.0
-    for i in range(target_len):
-        acc += float(u[i])
-        if acc >= 0.5:
-            out[i] = 1
-            acc -= 1.0
-        else:
-            out[i] = 0
-    pad = (-target_len) % 8
-    if pad:
-        out = np.concatenate([out, np.zeros(pad, dtype=np.uint8)])
-    return np.packbits(out, bitorder="big").tobytes()
+        self._gate = gate
+        self._sd_err = sd_err
+        return np.packbits(bits, bitorder="big").tobytes()
 
 
 def extract_retro_freq(samples_f32, src_rate: int) -> int:
-    """Extract dominant pitch frequency (80..2200 Hz) for Retro 8-bit beep/boop mode."""
+    """Extract dominant pitch frequency (140..2200 Hz) for Retro 8-bit beep/boop mode."""
     import numpy as np
 
     x = np.asarray(samples_f32, dtype=np.float32)
@@ -571,8 +482,6 @@ def extract_retro_freq(samples_f32, src_rate: int) -> int:
     sub_spec = spec[mask]
     sub_freq = freqs[mask]
     f0 = float(sub_freq[int(np.argmax(sub_spec))])
-    # Quantize to classic chiptune semitone grid for authentic 8-bit beep/boop feel
-    import math
     midi = round(69.0 + 12.0 * math.log2(max(f0, 55.0) / 440.0))
     midi = max(45, min(93, midi))
     return int(round(440.0 * (2.0 ** ((midi - 69.0) / 12.0))))
