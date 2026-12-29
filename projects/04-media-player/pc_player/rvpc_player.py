@@ -810,9 +810,15 @@ class RvpcMediaPlayer(QMainWindow):
 
 
 def main() -> int:
+    auto_connect = "--auto-connect" in sys.argv[1:]
     app = QApplication(sys.argv)
     win = RvpcMediaPlayer()
     win.show()
+    if auto_connect:
+        def _do_auto_connect() -> None:
+            win.btn_connect.setChecked(True)
+            win._toggle_connect(True)
+        QTimer.singleShot(300, _do_auto_connect)
     return app.exec()
 
 

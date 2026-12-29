@@ -2,7 +2,8 @@
 .pio/
 **/.pio/
 
-# Python caches
+# Python caches / virtual environment
+.venv/
 __pycache__/
 *.pyc
 *.pyo

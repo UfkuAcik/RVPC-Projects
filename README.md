@@ -410,7 +410,21 @@ python projects/04-media-player/pc_player/rvpc_player.py
 
 ## Building & Flashing
 
-### With RVPC IDE (Recommended)
+### One-Click Launcher (`starter.bat` — Windows)
+Double-click **`starter.bat`** at the repository root:
+1. Checks and automatically installs any missing PC packages (`PlatformIO`, `CH32V` platform, `PySide6`, `numpy`, `Pillow`, `PyAV`, `OpenCV`) into `.venv` if not already available.
+2. Shows an interactive numbered menu of all **15 projects** (plus any new project you add under `projects/`).
+3. Builds the selected firmware, flashes it to the RVPC via `wlink --erase`, resets the board, and **automatically launches the companion workflow** (for example, opening the **RVPC Media Player GUI** with auto-connect for `04-media-player`).
+
+You can also invoke it directly from a terminal:
+```bat
+starter.bat --list
+starter.bat 04-media-player
+starter.bat 01-3d-turbo-racer
+starter.bat 02-chip8-emulator
+```
+
+### With RVPC IDE (Recommended for Coding)
 1. Open the **`RVPC-Projects`** folder via **File → Open Workspace** in **[RVPC IDE](https://github.com/UfkuAcik/RVPC-IDE)**.
 2. Select any of the **15 projects** from the Project dropdown and click **Build (`F7`)** or **Flash (`F5`)**.
 
