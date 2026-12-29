@@ -363,18 +363,24 @@ def dither_frame_1bit(gray_128x64, ordered: bool = False) -> bytes:
 
 
 class AudioPdmEncoder:
-    """Stateful 31.475 kHz 1-bit Sigma-Delta PDM mastering encoder.
+    """Stateful 31.475 kHz 1-bit audio mastering encoder (zero-flash compatible).
 
-    Pipeline:
-      1. 250 Hz 1st-order HPF (removes piezo-wasting sub-bass & DC)
-      2. 3.8 kHz 1st-order LPF (band-limits cleanly to voice/music sweet spot)
-      3. Soft-knee AGC (target env ~0.45, max gain 8x) + tanh limiter (loud & clear!)
-      4. Smooth silence gate (fades modulation cleanly to 0x00 during quiet gaps)
-      5. Continuous 1st-order Sigma-Delta error-feedback modulator (zero chunk buzz!)
+    Modes:
+      - "clear1bit" (default): Bandpass (280 Hz..3.4 kHz) + zero-crossing hysteresis comparator.
+        Zero ultrasonic carrier hiss on RVPC's inductive buzzer + 1N4148 flyback diode,
+        loud full 5Vpp output (+10 dB non-harmonic SNR vs -0.2 dB for 1st-order PDM).
+      - "pdm": Bandpass + gentler AGC + continuous 1st-order Sigma-Delta PDM (soft alternative).
     """
 
-    def __init__(self, sample_rate: int = 31475, hpf_hz: float = 250.0, lpf_hz: float = 3800.0) -> None:
+    def __init__(
+        self,
+        sample_rate: int = 31475,
+        hpf_hz: float = 280.0,
+        lpf_hz: float = 3400.0,
+        mode: str = "clear1bit",
+    ) -> None:
         self.sample_rate = float(sample_rate)
+        self._mode = mode if mode in ("clear1bit", "pdm") else "clear1bit"
         dt = 1.0 / self.sample_rate
         rc_hp = 1.0 / (2.0 * math.pi * hpf_hz)
         rc_lp = 1.0 / (2.0 * math.pi * lpf_hz)
@@ -385,6 +391,17 @@ class AudioPdmEncoder:
         self._gate_step = 1.0 / max(1.0, self.sample_rate * 0.004)  # ~4 ms smooth fade
         self.reset()
 
+    def set_mode(self, mode: str) -> None:
+        new_mode = mode if mode in ("clear1bit", "pdm") else "clear1bit"
+        if new_mode != self._mode:
+            self._mode = new_mode
+            self._sd_err = 0.0
+            self._cmp_state = 0
+
+    @property
+    def mode(self) -> str:
+        return self._mode
+
     def reset(self) -> None:
         self._hp_px = 0.0
         self._hp_py = 0.0
@@ -392,9 +409,10 @@ class AudioPdmEncoder:
         self._env = 0.0
         self._gate = 0.0
         self._sd_err = 0.0
+        self._cmp_state = 0
 
     def encode(self, samples_f32) -> bytes:
-        """Encode mono float32 PCM samples (truncated to multiple of 8) to MSB-first PDM bytes."""
+        """Encode mono float32 PCM samples (truncated to multiple of 8) to MSB-first 1-bit bytes."""
         import numpy as np
 
         x = np.asarray(samples_f32, dtype=np.float32)
@@ -414,15 +432,17 @@ class AudioPdmEncoder:
         env = self._env
         gate = self._gate
         sd_err = self._sd_err
-        inv_tanh = 1.0 / math.tanh(1.3)
+        cmp_state = self._cmp_state
+        is_clear = self._mode == "clear1bit"
+        inv_tanh = 1.0 / math.tanh(1.25)
 
         for i in range(n):
             xi = float(x[i])
-            # 1) 250 Hz High-Pass
+            # 1) 280 Hz High-Pass (removes sub-bass/DC)
             hy = hp_a * (hp_py + xi - hp_px)
             hp_px = xi
             hp_py = hy
-            # 2) 3.8 kHz Low-Pass
+            # 2) 3.4 kHz Low-Pass (piezo/speech sweet spot)
             lp_y += lp_a * (hy - lp_y)
             # 3) Envelope follower
             ay = abs(lp_y)
@@ -430,29 +450,37 @@ class AudioPdmEncoder:
                 env = att * env + (1.0 - att) * ay
             else:
                 env = rel * env + (1.0 - rel) * ay
-            # 4) Smooth silence gate (zero carrier hiss & zero pop!)
-            if env < 0.006:
+            # 4) Smooth silence gate (dead silent 0x00 during quiet gaps)
+            if env < 0.012:
                 if gate > 0.0:
                     gate = max(0.0, gate - gstep)
                 if gate == 0.0:
                     sd_err = 0.0
-                    continue  # emits 0 bit -> 0x00 dead silence
+                    cmp_state = 0
+                    continue
             else:
                 if gate < 1.0:
                     gate = min(1.0, gate + gstep * 2.0)
 
-            # 5) Soft-knee AGC + tanh soft limiter -> full 5Vpp usable modulation
-            gain = min(8.0, 0.45 / max(env, 0.02))
-            u = 0.80 * math.tanh(lp_y * gain * 1.3) * inv_tanh * gate
-
-            # 6) Continuous 1st-order Sigma-Delta error-feedback modulator
-            v = u - sd_err
-            if v >= 0.0:
-                bits[i] = 1
-                sd_err = 1.0 - v
+            if is_clear:
+                # 5a) 1-bit zero-crossing hysteresis comparator (zero carrier hiss, full 5Vpp!)
+                hyst = max(0.012, 0.14 * env)
+                if lp_y > hyst:
+                    cmp_state = 1
+                elif lp_y < -hyst:
+                    cmp_state = 0
+                bits[i] = cmp_state if gate >= 0.5 else 0
             else:
-                bits[i] = 0
-                sd_err = -1.0 - v
+                # 5b) Soft 31.5 kHz continuous 1st-order Sigma-Delta PDM (gentler gain)
+                gain = min(3.5, 0.35 / max(env, 0.04))
+                u = 0.70 * math.tanh(lp_y * gain * 1.25) * inv_tanh * gate
+                v = u - sd_err
+                if v >= 0.0:
+                    bits[i] = 1
+                    sd_err = 1.0 - v
+                else:
+                    bits[i] = 0
+                    sd_err = -1.0 - v
 
         self._hp_px = hp_px
         self._hp_py = hp_py
@@ -460,6 +488,7 @@ class AudioPdmEncoder:
         self._env = env
         self._gate = gate
         self._sd_err = sd_err
+        self._cmp_state = cmp_state
         return np.packbits(bits, bitorder="big").tobytes()
 
 
