@@ -1,8 +1,21 @@
+<div align="center">
+
 # RVPC Projects — Clean-Room HAL & Firmware Suite for Olimex RVPC (CH32V003)
 
-A collection of standalone **RISC-V** firmware projects and a shared, MIT-licensed, **Olimex-free Hardware Abstraction Layer (`rvpc_hal`)** built for the **Olimex RVPC** (`CH32V003J4M6`, 48 MHz, 16 KB Flash, 2 KB SRAM).
+<p>
+  <img src="https://img.shields.io/badge/MCU-CH32V003J4M6%20(48%20MHz)-0ea5e9?style=flat-square" alt="MCU" />
+  <img src="https://img.shields.io/badge/VGA-640%C3%97480%20%40%2060%20Hz-10b981?style=flat-square" alt="VGA" />
+  <img src="https://img.shields.io/badge/Projects-15%20Firmware%20Apps-6366f1?style=flat-square" alt="Projects" />
+  <img src="https://img.shields.io/badge/License-MIT%20(Clean--Room)-f59e0b?style=flat-square" alt="License" />
+</p>
 
-Designed to work seamlessly with **[RVPC IDE](https://github.com/UfkuAcik/RVPC-IDE)** and standard PlatformIO (`wlink` / `minichlink`).
+A collection of **15 standalone RISC-V firmware projects** — including a **monochrome CHIP-8 emulator**, **12 native arcade & 3D games**, a **real-time WCH-LinkE audio/video media player** with a desktop GUI, and an **interactive hardware test suite** — all powered by a shared, MIT-licensed, **Olimex-free Hardware Abstraction Layer (`rvpc_hal`)** for the **Olimex RVPC** (`CH32V003J4M6`, 48 MHz, 16 KB Flash, 2 KB SRAM).
+
+Designed to work seamlessly with **[RVPC IDE](https://github.com/UfkuAcik/RVPC-IDE)** and standard PlatformIO (`wlink`).
+
+</div>
+
+---
 
 ## Why a Custom Clean-Room HAL?
 
@@ -10,33 +23,55 @@ The original Olimex RVPC demos depend on GPL-licensed helper files and non-stand
 
 **`rvpc_hal`** replaces those dependencies with a compact, reusable MIT library written from scratch directly on top of the WCH `noneos-sdk` headers:
 
-- **Standard IBM `640×480 @ 60.0 Hz` (`-H/-V`) VGA output:** `31×15` text grid (quad-scan = 480 active lines), accepted natively by modern TVs and monitors.
-- **Zero-jitter `.highcode` SRAM phase lock:** Runs `TIM2` at full **48 MHz** (`ARR = 1524`, `CCR4 = 183` → `31.475 kHz / 59.953 Hz`) with highest NVIC priority (`0`) and locks every scanline using a 1-cycle-resolution `c.nop` slide in zero-wait-state SRAM — measured **±1 CPU cycle (±20.8 ns)** across all 480 active lines.
-- **Per-cell hardware-speed invert attribute (`0x80`):** Branchless XOR mask flips any glyph instantly for blinking highlights, cursors, and UI menus.
+- **Standard IBM `640×480 @ 60.0 Hz` (`-H/-V`) VGA output:** Supports both **`31×15` text mode** (`rvpc_vga.h`) and **`128×64` 1-bit full-screen bitmap graphics mode** (`rvpc_gfx.h`, enabled via `-D RVPC_VGA_MODE_GFX`), accepted natively by modern TVs and monitors.
+- **Zero-jitter `.highcode` SRAM phase lock:** Runs `TIM2` at full **48 MHz** (`ARR = 1524`, `CCR4 = 183` → `31.475 kHz / 59.953 Hz`) with highest NVIC priority (`0`) and locks every scanline using a 1-cycle-resolution `c.nop` slide in zero-wait-state SRAM — measured **±1 CPU cycle (±20.8 ns)** across active scanlines.
+- **`31.475 kHz` real-time audio hook:** Optional `-D RVPC_GFX_AUDIO_CALLBACK` calls `rvpc_gfx_audio_tick()` every scanline before phase lock, enabling glitch-free **1-bit PDM audio** or **8-bit square-wave synthesis** with zero horizontal jitter.
 - **Interrupt-driven PS/2 Set-2 keyboard driver:** Handles `0xF0` break, `0xE0` extended keys, Shift/Caps Lock, numpad operators, odd-parity checking, and 3 ms auto-resync.
 - **Non-blocking musical buzzer driver:** Uses a single shared free-running 48 MHz `SysTick` counter (no busy-waiting, silent at idle).
 
+---
+
 ## Table of Contents
-- [Live VGA Output Screenshot](#-live-vga-output-screenshot)
+
+- [Live Previews](#-live-previews)
 - [Hardware & Wiring](#-hardware--wiring)
 - [Hardware Modification (Safe White RGB Output)](#-hardware-modification-safe-white-rgb-output)
 - [Shared `rvpc_hal` Library](#-shared-rvpc_hal-library)
-- [Projects](#-projects)
+- [Projects Overview](#-projects-overview)
+  - [01 — Hardware Test](#01--hardware-test)
+  - [02 — CHIP-8 Monochrome Emulator](#02--chip-8-monochrome-emulator)
+  - [03 — 12 Native Games (incl. 2 Pseudo-3D Racers)](#03--12-native-games-incl-2-pseudo-3d-racers)
+  - [04 — Real-Time Media Player & PC GUI](#04--real-time-media-player--pc-gui)
 - [Building & Flashing](#-building--flashing)
 - [License](#-license)
+- [Support / Donate](#-support--donate)
 
 ---
 
-## Live VGA Output Screenshot
+## Live Previews
 
 <div align="center">
 
-<img src="./docs/images/screen-hardware-test.png" width="760" alt="01-hardware-test Live VGA Framebuffer Capture" /><br/>
-<sub><i>Live 31×15 framebuffer captured directly from CH32V003 SRAM via <code>tools/capture_framebuffer.py</code> (<code>HE:1406..1407</code> = 1 CPU cycle spread across all 480 active scanlines).</i></sub>
+<table>
+  <tr>
+    <th align="center"><code>01-hardware-test</code> — Live CH32V003 SRAM Capture</th>
+    <th align="center"><code>04-media-player</code> — PC GUI &amp; Live Streamer</th>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="./docs/images/screen-hardware-test.png" width="440" alt="01-hardware-test Live VGA Framebuffer Capture" /><br/>
+      <sub><i>Live <code>31×15</code> framebuffer dumped straight from SRAM (<code>HE:1406..1407</code>, ±1 cycle).</i></sub>
+    </td>
+    <td align="center">
+      <img src="./docs/images/screen-media-player-gui.png" width="440" alt="RVPC Media Player PySide6 GUI" /><br/>
+      <sub><i>PySide6 streamer with 128×64 preview, seek slider, HQ PDM &amp; Retro 8-Bit Audio mode.</i></sub>
+    </td>
+  </tr>
+</table>
 
 </div>
 
-You can capture the live screen of any `rvpc_hal` project directly from SRAM (no capture card needed):
+You can capture the live screen of any `rvpc_hal` text-mode project directly from SRAM (no capture card needed):
 
 ```bash
 python tools/capture_framebuffer.py --project projects/01-hardware-test --out docs/images/screen-hardware-test.png
@@ -102,20 +137,32 @@ python tools/capture_framebuffer.py --project projects/01-hardware-test --out do
   </tbody>
 </table>
 
-</div>
+<br/>
 
 ### CH32V003J4M6 Pinout Map (Rev B)
 
-| Physical Pin | MCU Port | RVPC Function | HAL Macro |
-|---:|---|---|---|
-| 1 | `PA1` / `PD6` | VGA VSync (DB-15 Pin 14) | `RVPC_VSYNC_PIN` |
-| 2 | `VSS` | Ground | — |
-| 3 | `PA2` | PS/2 Data (`KBD_DAT`) | `RVPC_PS2_DAT_PIN` |
-| 4 | `VDD` | +5V Supply | — |
-| 5 | `PC1` | VGA HSync (DB-15 Pin 13) | `RVPC_HSYNC_PIN` |
-| 6 | `PC2` | VGA Video Out (`R2`/`R3`/`R4`) | `RVPC_VIDEO_PIN` |
-| 7 | `PC4` | Piezo Buzzer (`T1` 2N3904) | `RVPC_BUZZER_PIN` |
-| 8 | `PD1` | PS/2 Clock (`KBD_CLK`) / `SWIO` | `RVPC_PS2_CLK_PIN` |
+<table>
+  <thead>
+    <tr>
+      <th align="center">Physical Pin</th>
+      <th align="center">MCU Port</th>
+      <th align="center">RVPC Function</th>
+      <th align="center">HAL Macro</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td align="center">1</td><td align="center"><code>PA1</code> / <code>PD6</code></td><td align="center">VGA VSync (DB-15 Pin 14)</td><td align="center"><code>RVPC_VSYNC_PIN</code></td></tr>
+    <tr><td align="center">2</td><td align="center"><code>VSS</code></td><td align="center">Ground</td><td align="center">—</td></tr>
+    <tr><td align="center">3</td><td align="center"><code>PA2</code></td><td align="center">PS/2 Data (<code>KBD_DAT</code>)</td><td align="center"><code>RVPC_PS2_DAT_PIN</code></td></tr>
+    <tr><td align="center">4</td><td align="center"><code>VDD</code></td><td align="center">+5V Supply</td><td align="center">—</td></tr>
+    <tr><td align="center">5</td><td align="center"><code>PC1</code></td><td align="center">VGA HSync (DB-15 Pin 13)</td><td align="center"><code>RVPC_HSYNC_PIN</code></td></tr>
+    <tr><td align="center">6</td><td align="center"><code>PC2</code></td><td align="center">VGA Video Out (<code>R2</code>/<code>R3</code>/<code>R4</code>)</td><td align="center"><code>RVPC_VIDEO_PIN</code></td></tr>
+    <tr><td align="center">7</td><td align="center"><code>PC4</code></td><td align="center">Piezo Buzzer (<code>T1</code> 2N3904)</td><td align="center"><code>RVPC_BUZZER_PIN</code></td></tr>
+    <tr><td align="center">8</td><td align="center"><code>PD1</code></td><td align="center">PS/2 Clock (<code>KBD_CLK</code>) / <code>SWIO</code></td><td align="center"><code>RVPC_PS2_CLK_PIN</code></td></tr>
+  </tbody>
+</table>
+
+</div>
 
 ---
 
@@ -137,24 +184,37 @@ To achieve a **safe, neutral monochrome white** image across all three VGA chann
     <th align="center">Modified Back (3 × <code>89A</code> 825 Ω SMD + Bridges)</th>
   </tr>
   <tr>
-    <td align="center"><img src="./docs/images/hw-mod-front-original.jpg" width="260" alt="RVPC Front Original" /></td>
-    <td align="center"><img src="./docs/images/hw-mod-back-original.jpg" width="260" alt="RVPC Back Original" /></td>
+    <td align="center"><img src="./docs/images/hw-mod-front-original.jpg" width="230" alt="RVPC Front Original" /></td>
+    <td align="center"><img src="./docs/images/hw-mod-back-original.jpg" width="230" alt="RVPC Back Original" /></td>
     <td align="center"><img src="./docs/images/hw-mod-back-smd-825r.jpg" width="320" alt="RVPC Back Modified 825 Ohm SMD" /></td>
   </tr>
 </table>
 
+<br/>
+
+### Electrical Safety Verification (<code>VDD = 5.11 V</code> measured)
+
+<table>
+  <thead>
+    <tr>
+      <th align="center">Parameter</th>
+      <th align="center">Stock <code>3 × 470 Ω</code> (Unsafe)</th>
+      <th align="center">Modified <code>3 × 825 Ω</code> (<code>89A</code>)</th>
+      <th align="center">Limit</th>
+      <th align="center">Status</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td align="center">Channel resistance (<code>R + 75 Ω</code> TV load)</td><td align="center">545 Ω</td><td align="center"><b>900 Ω</b></td><td align="center">—</td><td align="center">—</td></tr>
+    <tr><td align="center">Parallel load on <code>PC2</code> (3 channels)</td><td align="center">181.7 Ω</td><td align="center"><b>300.0 Ω</b></td><td align="center">—</td><td align="center">—</td></tr>
+    <tr><td align="center">Realistic <code>PC2</code> current (<code>R_out ≈ 55 Ω</code>)</td><td align="center">~21.6 mA</td><td align="center"><b>14.4 mA</b></td><td align="center">20 mA max</td><td align="center"><b>Safe</b></td></tr>
+    <tr><td align="center">Short-circuit current (all 3 RGB → GND)</td><td align="center">32.6 mA</td><td align="center"><b>18.6 mA</b></td><td align="center">20 mA max</td><td align="center"><b>Safe even on short</b></td></tr>
+    <tr><td align="center">Power per SMD resistor (normal / short)</td><td align="center">—</td><td align="center"><b>19.0 mW / 31.6 mW</b></td><td align="center">100 mW (<code>1/10 W</code>)</td><td align="center"><b>&gt;3× headroom</b></td></tr>
+    <tr><td align="center">Analog VGA level per channel (R = G = B)</td><td align="center">0.52 V</td><td align="center"><b>0.36 V</b></td><td align="center">0.70 V max</td><td align="center"><b>Safe, neutral white</b></td></tr>
+  </tbody>
+</table>
+
 </div>
-
-### Electrical Safety Verification (`VDD = 5.11 V` measured)
-
-| Parameter | Stock `3 × 470 Ω` (Unsafe) | Modified `3 × 825 Ω` (`89A`) | Limit | Status |
-|---|---:|---:|---:|---|
-| Channel resistance (`R + 75 Ω` TV load) | 545 Ω | **900 Ω** | — | — |
-| Parallel load on `PC2` (3 channels) | 181.7 Ω | **300.0 Ω** | — | — |
-| Realistic `PC2` current (`R_out ≈ 55 Ω`) | ~21.6 mA | **14.4 mA** | 20 mA max | **Safe** |
-| Short-circuit current (all 3 RGB → GND) | 32.6 mA | **18.6 mA** | 20 mA max | **Safe even on short** |
-| Power per SMD resistor (normal / short) | — | **19.0 mW / 31.6 mW** | 100 mW (`1/10 W`) | **>3× headroom** |
-| Analog VGA level per channel (R = G = B) | 0.52 V | **0.36 V** | 0.70 V max | **Safe, neutral white** |
 
 > **Tip:** If you keep the stock `470 Ω` resistors, bridge **only one** jumper (e.g. `GRN1` for green, ~8.4 mA, 0.63 V) to stay safely within CH32V003 specifications.
 
@@ -162,30 +222,189 @@ To achieve a **safe, neutral monochrome white** image across all three VGA chann
 
 ## Shared `rvpc_hal` Library
 
-Located in [`hal/rvpc_hal/`](./hal/rvpc_hal) and shared by every project in this repository via `lib_extra_dirs = ../../hal` and `lib_archive = no`.
+Located in [`hal/rvpc_hal/`](./hal/rvpc_hal) and shared by every project in this repository via `lib_extra_dirs = ../../hal` (or `../../../hal` for nested native games) and **`lib_archive = no`**.
 
-| Module | Header | Key Functions |
-|---|---|---|
-| **System** | `rvpc_sys.h` | `rvpc_sys_init()`, `rvpc_gpio_config()`, `rvpc_ticks()`, `rvpc_millis()`, `rvpc_delay_us()`, `rvpc_delay_ms()` |
-| **Font** | `rvpc_font.h` | Clean-room 8×8 bitmap font (`0x00..0x7F`), box borders, calibration patterns, arrows, full printable ASCII |
-| **VGA** | `rvpc_vga.h` | `rvpc_vga_init()`, `rvpc_vga_clear()`, `rvpc_vga_draw_box()`, `rvpc_vga_putc()`, `rvpc_vga_puts()`, `rvpc_vga_printf()`, `rvpc_vga_set_invert()`, `rvpc_vga_wait_vblank()`, `rvpc_vga_get_timing()` |
-| **PS/2** | `rvpc_ps2.h` | `rvpc_ps2_init()`, `rvpc_ps2_poll(&evt)`, `rvpc_ps2_flush()`, `rvpc_ps2_modifiers()` |
-| **Buzzer** | `rvpc_buzzer.h` | `rvpc_buzzer_init()`, `rvpc_buzzer_tone(freq, ms)`, `rvpc_buzzer_stop()`, `rvpc_buzzer_update()`, `rvpc_buzzer_key_freq(sc, ascii)` |
+<div align="center">
 
-> **Important for new projects:** Always include **`lib_archive = no`** in `platformio.ini` so the linker pulls `TIM2_IRQHandler`, `TIM1_UP_IRQHandler`, and `EXTI7_0_IRQHandler` from `rvpc_hal` over the weak startup stubs.
+<table>
+  <thead>
+    <tr>
+      <th align="center">Module</th>
+      <th align="center">Header</th>
+      <th align="center">Key Functions</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center"><b>System</b></td>
+      <td align="center"><code>rvpc_sys.h</code></td>
+      <td align="center"><code>rvpc_sys_init()</code>, <code>rvpc_gpio_config()</code>, <code>rvpc_ticks()</code>, <code>rvpc_millis()</code>, <code>rvpc_delay_us()</code>, <code>rvpc_delay_ms()</code></td>
+    </tr>
+    <tr>
+      <td align="center"><b>Font</b></td>
+      <td align="center"><code>rvpc_font.h</code></td>
+      <td align="center">Clean-room 8×8 bitmap font (<code>0x00..0x7F</code>), box borders, calibration patterns, arrows, full printable ASCII</td>
+    </tr>
+    <tr>
+      <td align="center"><b>VGA Text</b></td>
+      <td align="center"><code>rvpc_vga.h</code></td>
+      <td align="center">Default <code>31×15</code> text engine with <code>0x80</code> invert flag, <code>rvpc_vga_printf()</code>, <code>rvpc_vga_wait_vblank()</code></td>
+    </tr>
+    <tr>
+      <td align="center"><b>VGA Bitmap</b></td>
+      <td align="center"><code>rvpc_gfx.h</code></td>
+      <td align="center">Enable with <code>-D RVPC_VGA_MODE_GFX</code>: <code>128×64</code> 1-bit framebuffer (1024 B), primitives, 3×5 HUD font, optional <code>RVPC_GFX_AUDIO_CALLBACK</code> (31.475 kHz)</td>
+    </tr>
+    <tr>
+      <td align="center"><b>PS/2</b></td>
+      <td align="center"><code>rvpc_ps2.h</code></td>
+      <td align="center"><code>rvpc_ps2_init()</code>, <code>rvpc_ps2_poll(&amp;evt)</code>, <code>rvpc_ps2_flush()</code>, <code>rvpc_ps2_modifiers()</code></td>
+    </tr>
+    <tr>
+      <td align="center"><b>Buzzer</b></td>
+      <td align="center"><code>rvpc_buzzer.h</code></td>
+      <td align="center"><code>rvpc_buzzer_init()</code>, <code>rvpc_buzzer_tone(freq, ms)</code>, <code>rvpc_buzzer_stop()</code>, <code>rvpc_buzzer_update()</code>, <code>rvpc_buzzer_key_freq()</code></td>
+    </tr>
+  </tbody>
+</table>
+
+</div>
+
+> **Important for new projects:** Always include **`lib_archive = no`** in `platformio.ini` so the linker overrides the weak startup stubs with `TIM2_IRQHandler`, `TIM1_UP_IRQHandler`, and `EXTI7_0_IRQHandler` from `rvpc_hal`.
 
 ---
 
-## Projects
+## Projects Overview
 
-| Project | Description | RAM | Flash |
-|---|---|---|---|
-| [`projects/01-hardware-test`](./projects/01-hardware-test) | Interactive VGA calibration grid (`31×15`), live `HE` jitter meter, PS/2 key blink test (inverts matching letter/number/symbol), and 48-note musical buzzer feedback. | `1232 / 2048 B` | `14104 / 16384 B` |
+All **15 projects** are automatically discovered by **[RVPC IDE](https://github.com/UfkuAcik/RVPC-IDE)** (`discover_projects(..., max_depth=3)`) when opening the `RVPC-Projects` workspace.
 
-### Creating a New Project Using `rvpc_hal`
+<div align="center">
 
-1. In **[RVPC IDE](https://github.com/UfkuAcik/RVPC-IDE)**: choose **File → New RVPC Project**, set **Location** to `RVPC-Projects/projects/`, and pick the **`RVPC HAL App (VGA 640x480 + PS/2 + Buzzer)`** template — `lib_extra_dirs`, `lib_deps = rvpc_hal`, and `lib_archive = no` are configured automatically.
-2. Or manually copy `projects/01-hardware-test/platformio.ini` into `projects/<your-app>/platformio.ini` and `#include <rvpc_hal.h>` in `src/main.c`.
+<table>
+  <thead>
+    <tr>
+      <th align="center">Project Group</th>
+      <th align="center">VGA Mode</th>
+      <th align="center">Description</th>
+      <th align="center">RAM</th>
+      <th align="center">Flash</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center"><a href="./projects/01-hardware-test"><code>01-hardware-test</code></a></td>
+      <td align="center"><code>31×15</code> Text</td>
+      <td align="center">VGA calibration grid, live <code>HE</code> jitter meter, PS/2 blink test, 48-note buzzer</td>
+      <td align="center"><code>1232 / 2048 B</code></td>
+      <td align="center"><code>14104 / 16384 B</code></td>
+    </tr>
+    <tr>
+      <td align="center"><a href="./projects/02-chip8-emulator"><code>02-chip8-emulator</code></a></td>
+      <td align="center"><code>128×64</code> GFX</td>
+      <td align="center">Monochrome CHIP-8 VM with 5 built-in games &amp; external <code>.ch8</code> ROM packer</td>
+      <td align="center"><code>1916 / 2048 B</code></td>
+      <td align="center"><code>12564 / 16384 B</code></td>
+    </tr>
+    <tr>
+      <td align="center"><a href="./projects/03-native-games"><code>03-native-games</code></a></td>
+      <td align="center"><code>128×64</code> GFX</td>
+      <td align="center"><b>12 native integer-only games</b> including 2 pseudo-3D racers</td>
+      <td align="center"><code>1508–1700 B</code></td>
+      <td align="center"><code>10168–11436 B</code></td>
+    </tr>
+    <tr>
+      <td align="center"><a href="./projects/04-media-player"><code>04-media-player</code></a></td>
+      <td align="center"><code>128×64</code> GFX</td>
+      <td align="center">Real-time WCH-LinkE A/V streamer (HQ PDM + Retro 8-Bit Audio + PySide6 GUI)</td>
+      <td align="center"><code>1756 / 2048 B</code></td>
+      <td align="center"><code>8664 / 16384 B</code></td>
+    </tr>
+  </tbody>
+</table>
+
+</div>
+
+---
+
+### 01 — Hardware Test
+
+Interactive VGA calibration grid (`31×15`), live `HE` scanline jitter readout (`1406..1407` = ±1 CPU cycle), PS/2 keyboard tester that blinks matching characters/digits/symbols directly on screen, and 48-note musical buzzer feedback.
+
+---
+
+### 02 — CHIP-8 Monochrome Emulator
+
+Full **35-opcode CHIP-8 virtual machine** scaled `2×2` onto the `128×64` `rvpc_gfx` VGA display, verified live on hardware at **`HE: 1414..1415` (1 CPU cycle jitter)**.
+
+- **5 Built-in Clean-Room ROMs:** `PONG` (266 B), `BREAKOUT` (160 B), `UFO SHOT` (171 B), `DODGE` (162 B), `MAZE 77` (54 B).
+- **Controls:** Hex keypad mapped naturally onto PS/2 + **Arrows / WASD / Space**, **`ESC`** opens the built-in ROM selector menu.
+- **Pack Custom `.ch8` ROMs** (up to 3584 B) using [`tools/pack_ch8_rom.py`](./tools/pack_ch8_rom.py):
+
+```bash
+python tools/pack_ch8_rom.py path/to/game.ch8 --name MY_GAME
+```
+
+---
+
+### 03 — 12 Native Games (incl. 2 Pseudo-3D Racers)
+
+All 12 games are written from scratch in pure **integer / fixed-point C** (zero floating-point math), use **`rvpc_gfx` `128×64`**, remain completely silent at boot, and compile cleanly with zero warnings inside RVPC IDE or PlatformIO CLI.
+
+<div align="center">
+
+<table>
+  <thead>
+    <tr>
+      <th align="center">#</th>
+      <th align="center">Game</th>
+      <th align="center">Genre / Highlights</th>
+      <th align="center">Controls</th>
+      <th align="center">RAM</th>
+      <th align="center">Flash</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td align="center">01</td><td align="center"><a href="./projects/03-native-games/01-3d-turbo-racer"><code>01-3d-turbo-racer</code></a></td><td align="center"><b>Pseudo-3D</b> OutRun-style curving highway, mountains, poles &amp; traffic</td><td align="center"><code>A/D</code> steer, <code>W/Space</code> turbo, <code>S</code> brake</td><td align="center"><code>1532 B</code></td><td align="center"><code>11436 B</code></td></tr>
+    <tr><td align="center">02</td><td align="center"><a href="./projects/03-native-games/02-3d-tunnel-racer"><code>02-3d-tunnel-racer</code></a></td><td align="center"><b>Pseudo-3D</b> first-person wireframe zooming corridor &amp; gates</td><td align="center"><code>WASD/Arrows</code>, <code>Space</code> hyper-boost</td><td align="center"><code>1512 B</code></td><td align="center"><code>10976 B</code></td></tr>
+    <tr><td align="center">03</td><td align="center"><a href="./projects/03-native-games/03-tetris"><code>03-tetris</code></a></td><td align="center">10×20 well, 7 tetrominoes, wall-kick, hard drop, NEXT preview</td><td align="center"><code>A/D</code> move, <code>W</code> rotate, <code>S</code>/<code>Space</code> drop</td><td align="center"><code>1552 B</code></td><td align="center"><code>11112 B</code></td></tr>
+    <tr><td align="center">04</td><td align="center"><a href="./projects/03-native-games/04-snake"><code>04-snake</code></a></td><td align="center">30×13 grid, ring buffer, apple spawn, progressive speed-up</td><td align="center"><code>WASD / Arrows</code></td><td align="center"><code>1700 B</code></td><td align="center"><code>10504 B</code></td></tr>
+    <tr><td align="center">05</td><td align="center"><a href="./projects/03-native-games/05-breakout"><code>05-breakout</code></a></td><td align="center">5×10 bricks, fixed-point ×16 ball physics &amp; paddle angle</td><td align="center"><code>A/D</code> paddle, <code>Space</code> launch</td><td align="center"><code>1520 B</code></td><td align="center"><code>10372 B</code></td></tr>
+    <tr><td align="center">06</td><td align="center"><a href="./projects/03-native-games/06-space-invaders"><code>06-space-invaders</code></a></td><td align="center">4×8 animated aliens, 3 destructible bunkers, 4-note bass march</td><td align="center"><code>A/D</code> move, <code>Space</code> fire</td><td align="center"><code>1544 B</code></td><td align="center"><code>11168 B</code></td></tr>
+    <tr><td align="center">07</td><td align="center"><a href="./projects/03-native-games/07-pong"><code>07-pong</code></a></td><td align="center">Classic Pong — 1P vs AI or 2P local, first to 7</td><td align="center"><code>1</code> AI / <code>2</code> 2P (<code>W/S</code> vs <code>↑/↓</code>)</td><td align="center"><code>1508 B</code></td><td align="center"><code>10500 B</code></td></tr>
+    <tr><td align="center">08</td><td align="center"><a href="./projects/03-native-games/08-flappy-rvpc"><code>08-flappy-rvpc</code></a></td><td align="center">Fixed-point gravity, flapping sprite &amp; scrolling pipes</td><td align="center"><code>Space / Up / W</code> flap</td><td align="center"><code>1516 B</code></td><td align="center"><code>10168 B</code></td></tr>
+    <tr><td align="center">09</td><td align="center"><a href="./projects/03-native-games/09-dino-runner"><code>09-dino-runner</code></a></td><td align="center">Endless desert runner, jump/duck, cacti &amp; pterodactyls</td><td align="center"><code>Space/W</code> jump, <code>S/Down</code> duck</td><td align="center"><code>1516 B</code></td><td align="center"><code>10508 B</code></td></tr>
+    <tr><td align="center">10</td><td align="center"><a href="./projects/03-native-games/10-asteroids"><code>10-asteroids</code></a></td><td align="center">16-angle <code>int8_t</code> LUT, inertia/wrap, splitting asteroids</td><td align="center"><code>A/D</code> rot, <code>W</code> thrust, <code>Space</code> fire</td><td align="center"><code>1612 B</code></td><td align="center"><code>11284 B</code></td></tr>
+    <tr><td align="center">11</td><td align="center"><a href="./projects/03-native-games/11-meteor-dodge"><code>11-meteor-dodge</code></a></td><td align="center">4-way starfighter, 8 accelerating meteors &amp; bonus crystals</td><td align="center"><code>WASD / Arrows</code></td><td align="center"><code>1540 B</code></td><td align="center"><code>10516 B</code></td></tr>
+    <tr><td align="center">12</td><td align="center"><a href="./projects/03-native-games/12-minesweeper"><code>12-minesweeper</code></a></td><td align="center">12×8 grid, iterative BFS flood-fill (zero recursion)</td><td align="center"><code>WASD</code>, <code>Space</code> reveal, <code>F</code> flag, <code>R</code> new</td><td align="center"><code>1696 B</code></td><td align="center"><code>10604 B</code></td></tr>
+  </tbody>
+</table>
+
+</div>
+
+---
+
+### 04 — Real-Time Media Player & PC GUI
+
+Stream **any video OR audio file** (`MP4`, `MKV`, `AVI`, `MOV`, `WEBM`, `GIF`, `MP3`, `WAV`, `FLAC`, `OGG`, `M4A`, `AAC`) in real time from your PC directly through the **WCH-LinkE programmer** to the running RVPC — **without halting the CH32V003 CPU or dropping VGA sync**.
+
+- **Non-Halting `DMDATA0` / `DMDATA1` Mailbox (`0xE00000F4` / `0xE00000F8`):** Measured live on hardware at **`3,636–4,264 pkts/s` (~11–12.5 KB/s payload), `65.0 FPS` delta video, `1678/1678` (100.0% zero-loss delivery)** with only **5 CPU cycles** max HSync spread (`HE: 1414..1419`).
+- **Two Instant Audio Modes:**
+  - **HQ Audio (Default):** `15.738 kHz` 1-bit Sigma-Delta PDM streamed into a 256-byte ring buffer (`130 ms` cushion) and clocked straight onto `PC4` inside `TIM2_IRQHandler`.
+  - **Retro 8-Bit Audio Mode Button:** Leaves **`128×64` video quality 100% unchanged**, while switching audio to real-time FFT pitch extraction quantized onto semitones → nostalgic square-wave *beep/boop* chiptune buzzer playback!
+- **Audio-Only Visualizer:** Opening an MP3/WAV/FLAC file automatically renders a live **128×64 oscilloscope + 16-band FFT spectrum + progress bar** on the TV.
+- **Full Desktop Controls:** Timeline **Seek Slider**, **Play / Pause / Stop**, **Bayer 4×4 vs Floyd-Steinberg** dithering selector, live FPS / KB/s / buffer telemetry, and Preview-only mode without hardware attached.
+
+#### Launching the PC Media Player
+
+1. Flash `projects/04-media-player` onto your RVPC once.
+2. Install Python dependencies (requires Python 3.9+ and `libusb-1.0` — auto-uses the DLL bundled with `RVPC-IDE` on Windows):
+
+```bash
+pip install -r projects/04-media-player/pc_player/requirements.txt
+python projects/04-media-player/pc_player/rvpc_player.py
+```
+
+3. Click **Connect WCH-LinkE**, then **Open File...** to start streaming!
 
 ---
 
@@ -193,12 +412,17 @@ Located in [`hal/rvpc_hal/`](./hal/rvpc_hal) and shared by every project in this
 
 ### With RVPC IDE (Recommended)
 1. Open the **`RVPC-Projects`** folder via **File → Open Workspace** in **[RVPC IDE](https://github.com/UfkuAcik/RVPC-IDE)**.
-2. Select **`01-hardware-test`** from the Project dropdown and click **Build (`F7`)** or **Flash (`F5`)**.
+2. Select any of the **15 projects** from the Project dropdown and click **Build (`F7`)** or **Flash (`F5`)**.
 
 ### With PlatformIO + `wlink` CLI
 ```bash
-pio run -d projects/01-hardware-test
-wlink flash --erase projects/01-hardware-test/.pio/build/RVPC/firmware.bin
+# Example: 3D Turbo Racer
+pio run -d projects/03-native-games/01-3d-turbo-racer
+wlink flash --erase projects/03-native-games/01-3d-turbo-racer/.pio/build/RVPC/firmware.bin
+
+# Example: Media Player firmware
+pio run -d projects/04-media-player
+wlink flash --erase projects/04-media-player/.pio/build/RVPC/firmware.bin
 ```
 
 ---
@@ -209,3 +433,15 @@ This repository and the `rvpc_hal` library are released under the **MIT License*
 
 - Official board photo (`docs/images/olimex-rvpc-board.jpg`): Olimex Ltd (CC BY-SA 4.0).
 - Underlying silicon headers (`ch32v00x.h`): WCH `noneos-sdk` via `platform-ch32v`.
+
+---
+
+<div align="center">
+
+## Support / Donate
+
+Enjoying this project? Instead of buying me a coffee, please consider supporting **LÖSEV** (Foundation for Children with Leukemia) with a donation.
+
+[Donate to LÖSEV (English)](https://www.losev.org.tr/en) &nbsp;•&nbsp; [Donate to LÖSEV (Direct Page — TR)](https://www.losev.org.tr/bagis)
+
+</div>

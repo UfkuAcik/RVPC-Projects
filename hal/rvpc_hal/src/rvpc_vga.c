@@ -5,6 +5,7 @@
  */
 
 #include "rvpc_vga.h"
+#ifndef RVPC_VGA_MODE_GFX
 #include "rvpc_font.h"
 #include "rvpc_sys.h"
 
@@ -476,3 +477,4 @@ void TIM1_UP_IRQHandler(void) {
     vga_frame_cnt++;
     TIM1->INTFR = (uint16_t)(~TIM_IT_Update);
 }
+#endif /* !RVPC_VGA_MODE_GFX */
