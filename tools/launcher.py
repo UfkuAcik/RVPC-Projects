@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """
-starter.py - One-click build, flash, and launch orchestrator for RVPC-Projects.
+launcher.py - One-click build, flash, and launch orchestrator for RVPC-Projects.
 
 Discovers all PlatformIO projects under projects/, ensures PlatformIO + CH32V
 platform + per-project PC packages are installed, builds & flashes the selected
 firmware via wlink (with clean reset), and starts the project's companion workflow.
 
 Usage:
-  python tools/starter.py
-  python tools/starter.py --list
-  python tools/starter.py 04-media-player [--no-launch] [--no-pause]
-  python tools/starter.py 1 [--no-launch] [--no-pause]
+  python tools/launcher.py
+  python tools/launcher.py --list
+  python tools/launcher.py 04-media-player [--no-launch] [--no-pause]
+  python tools/launcher.py 1 [--no-launch] [--no-pause]
 
 License: MIT
 """
@@ -270,7 +270,7 @@ def _launch_post_workflow(proj: RvProject, no_launch: bool) -> None:
 def _print_menu(projects: List[RvProject]) -> None:
     print()
     print("=" * 74)
-    print("   RVPC-Projects Starter  |  Build -> Flash -> Start")
+    print("   RVPC-Projects Launcher  |  Build -> Flash -> Start")
     print("=" * 74)
     last_group = None
     for idx, p in enumerate(projects, 1):
@@ -333,7 +333,7 @@ def main() -> int:
         proj = _resolve_target(projects, positional[0])
         if proj is None:
             print(f"[ERROR] Project not found: {positional[0]}")
-            print("To view available projects: starter.bat --list")
+            print("To view available projects: launcher.bat --list")
             return 1
         try:
             fw = _build_project(pio, proj)

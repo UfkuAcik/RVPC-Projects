@@ -2,8 +2,8 @@
 setlocal EnableDelayedExpansion
 
 set "ROOT=%~dp0"
-set "GUI=%ROOT%tools\starter_gui.py"
-set "CLI=%ROOT%tools\starter.py"
+set "GUI=%ROOT%tools\launcher_gui.py"
+set "CLI=%ROOT%tools\launcher.py"
 set "VENV=%ROOT%.venv"
 set "VENV_PY=%VENV%\Scripts\python.exe"
 set "VENV_PYW=%VENV%\Scripts\pythonw.exe"

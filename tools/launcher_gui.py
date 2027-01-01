@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-starter_gui.py - Modern PySide6 desktop launcher for RVPC-Projects.
+launcher_gui.py - Modern PySide6 desktop launcher for RVPC-Projects.
 
-Launched silently via pythonw.exe from starter.bat so no terminal window remains open.
+Launched silently via pythonw.exe from launcher.bat so no terminal window remains open.
 Features:
   - Auto-discovers all PlatformIO projects under projects/ (incl. custom user apps)
   - Searchable categorized project tree (double-click to build, flash & start)
@@ -44,12 +44,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-# Reuse discovery & tool helpers from starter.py
+# Reuse discovery & tool helpers from launcher.py
 _TOOLS_DIR = Path(__file__).resolve().parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
-from starter import (
+from launcher import (
     CH32V_GIT_URL,
     CH32V_PLATFORM_DIR,
     CH32V_ZIP_URL,
@@ -423,7 +423,7 @@ class TaskWorker(QThread):
             self.done.emit(False, str(exc))
 
 
-class StarterWindow(QMainWindow):
+class LauncherWindow(QMainWindow):
     """Main desktop GUI window for RVPC-Projects."""
 
     def __init__(self, initial_target: str = "") -> None:
@@ -792,7 +792,7 @@ def main() -> int:
     smoke_exit = "--smoke-exit" in args
     pos = [a for a in args if not a.startswith("--")]
     app = QApplication(sys.argv)
-    win = StarterWindow(initial_target=pos[0] if pos else "")
+    win = LauncherWindow(initial_target=pos[0] if pos else "")
     if smoke_exit:
         win.show()
         app.processEvents()

@@ -471,23 +471,23 @@ python projects/04-media-player/pc_player/rvpc_player.py
 
 ## Building & Flashing
 
-### One-Click Desktop Launcher (`starter.bat` — Windows GUI)
-Double-click **`starter.bat`** at the repository root:
+### One-Click Desktop Launcher (`launcher.bat` — Windows GUI)
+Double-click **`launcher.bat`** at the repository root:
 1. Checks and automatically installs any missing PC packages (`PlatformIO`, `CH32V` platform, `PySide6`, `numpy`, `Pillow`, `PyAV`, `OpenCV`) into `.venv` on first run.
 2. Launches the modern **RVPC-Projects Launcher GUI** silently via `pythonw.exe` and **automatically closes the terminal window**.
 3. Lets you search, **Build**, **Quick Flash (~2 s)**, or **Build, Flash & Start** any of the **15 projects** — with live output logs and contextual tools (Media Player GUI auto-connect, live SRAM screenshot capture, and `.ch8` ROM packer).
 
 <div align="center">
 
-<img src="./docs/images/screen-starter-gui.png" width="760" alt="RVPC-Projects Launcher GUI" /><br/>
-<sub><i>Graphical desktop launcher opened via <code>starter.bat</code> (no lingering terminal window).</i></sub>
+<img src="./docs/images/screen-launcher-gui.png" width="760" alt="RVPC-Projects Launcher GUI" /><br/>
+<sub><i>Graphical desktop launcher opened via <code>launcher.bat</code> (no lingering terminal window).</i></sub>
 
 </div>
 
 Optional CLI mode is also supported:
 ```bat
-starter.bat --list
-starter.bat --cli 04-media-player
+launcher.bat --list
+launcher.bat --cli 04-media-player
 ```
 
 ### With RVPC IDE (Recommended for Coding)
