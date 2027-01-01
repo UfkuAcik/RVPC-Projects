@@ -279,7 +279,7 @@ def _launch_companion_detached(proj: RvProject) -> Optional[str]:
                 creationflags=CREATE_NO_WINDOW,
                 close_fds=True,
             )
-            return "RVPC Media Player GUI başlatıldı (otomatik WCH-LinkE bağlantısı)."
+            return "RVPC Media Player GUI launched (auto-connecting to WCH-LinkE)."
     for rel in ("pc_player/main.py", "run_pc.py"):
         cand = proj.path / rel
         if cand.is_file():
@@ -290,7 +290,7 @@ def _launch_companion_detached(proj: RvProject) -> Optional[str]:
                 creationflags=CREATE_NO_WINDOW,
                 close_fds=True,
             )
-            return f"PC uygulaması başlatıldı: {cand.name}"
+            return f"PC companion app launched: {cand.name}"
     return None
 
 
@@ -327,45 +327,45 @@ class TaskWorker(QThread):
     def _ensure_pio(self) -> str:
         pio = _find_pio()
         if not pio:
-            self.status.emit("PlatformIO kuruluyor...")
-            self.log_line.emit("[SETUP] PlatformIO bulunamadı, kuruluyor...")
+            self.status.emit("Installing PlatformIO...")
+            self.log_line.emit("[SETUP] PlatformIO not found, installing...")
             if self._run_cmd([sys.executable, "-m", "pip", "install", "platformio"]) != 0:
-                raise RuntimeError("PlatformIO kurulumu başarısız oldu.")
+                raise RuntimeError("PlatformIO installation failed.")
             pio = _find_pio()
             if not pio:
-                raise RuntimeError("PlatformIO kuruldu ancak pio.exe bulunamadı.")
+                raise RuntimeError("PlatformIO was installed, but pio.exe could not be found.")
 
         if not CH32V_PLATFORM_DIR.is_dir():
-            self.status.emit("CH32V003 platformu kuruluyor...")
-            self.log_line.emit("[SETUP] CH32V003 platformu kuruluyor (ilk seferde 1-2 dk sürebilir)...")
+            self.status.emit("Installing CH32V003 platform...")
+            self.log_line.emit("[SETUP] Installing CH32V003 platform (first run may take 1-2 min)...")
             url = CH32V_GIT_URL if shutil.which("git") else CH32V_ZIP_URL
             self._run_cmd([pio, "pkg", "install", "-g", "-p", url])
         return pio
 
     def _build(self, pio: str) -> Path:
-        self.status.emit(f"Derleniyor: {self.proj.name}...")
-        self.log_line.emit(f"\n=== [1/2] Derleme: {self.proj.rel_path} ===")
+        self.status.emit(f"Building: {self.proj.name}...")
+        self.log_line.emit(f"\n=== [1/2] Build: {self.proj.rel_path} ===")
         if self._run_cmd([pio, "run", "-d", str(self.proj.path)]) != 0:
-            raise RuntimeError(f"Derleme başarısız: {self.proj.rel_path}")
+            raise RuntimeError(f"Build failed: {self.proj.rel_path}")
         fw = _find_firmware_bin(self.proj)
         if not fw:
-            raise RuntimeError("Derleme bitti ancak firmware.bin bulunamadı.")
+            raise RuntimeError("Build completed, but firmware.bin was not found.")
         return fw
 
     def _flash(self, pio: str, fw: Path) -> None:
-        self.status.emit(f"Karta yükleniyor: {self.proj.name}...")
-        self.log_line.emit(f"\n=== [2/2] Karta Yükleme (WCH-LinkE): {fw.stat().st_size} B ===")
+        self.status.emit(f"Flashing: {self.proj.name}...")
+        self.log_line.emit(f"\n=== [2/2] Flash (WCH-LinkE): {fw.stat().st_size} B ===")
         wlink = _find_wlink()
         if wlink:
             if self._run_cmd([wlink, "flash", "--erase", str(fw)]) != 0:
                 raise RuntimeError(
-                    "Karta yükleme başarısız! WCH-LinkE bağlı mı, RISC-V modunda mı "
-                    "ve RVPC kartına 5V güç veriliyor mu kontrol edin."
+                    "Flash failed! Check that WCH-LinkE is connected, in RISC-V mode, "
+                    "and the RVPC board has 5V power."
                 )
             self._run_cmd([wlink, "reset"])
         else:
             if self._run_cmd([pio, "run", "-d", str(self.proj.path), "-t", "upload"]) != 0:
-                raise RuntimeError("Karta yükleme başarısız!")
+                raise RuntimeError("Flash failed!")
 
     def run(self) -> None:
         try:
@@ -373,38 +373,38 @@ class TaskWorker(QThread):
                 cap = REPO_ROOT / "tools" / "capture_framebuffer.py"
                 img_name = "screen-hardware-test.png" if self.proj.name == "01-hardware-test" else f"screen-{self.proj.name}.png"
                 out_png = REPO_ROOT / "docs" / "images" / img_name
-                self.status.emit("Canlı SRAM ekran görüntüsü alınıyor...")
-                self.log_line.emit("\n=== Canlı SRAM Ekran Görüntüsü ===")
+                self.status.emit("Capturing live SRAM screenshot...")
+                self.log_line.emit("\n=== Live SRAM Screenshot ===")
                 rc = self._run_cmd([sys.executable, str(cap), "--project", str(self.proj.path), "--out", str(out_png)])
                 if rc != 0:
-                    raise RuntimeError("Ekran görüntüsü alınamadı.")
-                self.done.emit(True, f"Kaydedildi: {out_png}")
+                    raise RuntimeError("Failed to capture screenshot.")
+                self.done.emit(True, f"Saved: {out_png}")
                 return
 
             if self.action == "pack_rom":
                 packer = REPO_ROOT / "tools" / "pack_ch8_rom.py"
                 rom_name = Path(self.extra_arg).stem.upper()[:12]
-                self.status.emit(f"CHIP-8 ROM dönüştürülüyor: {rom_name}...")
-                self.log_line.emit(f"\n=== CHIP-8 ROM Paketleyici: {self.extra_arg} ===")
+                self.status.emit(f"Converting CHIP-8 ROM: {rom_name}...")
+                self.log_line.emit(f"\n=== CHIP-8 ROM Packer: {self.extra_arg} ===")
                 rc = self._run_cmd([sys.executable, str(packer), self.extra_arg, "--name", rom_name])
                 if rc != 0:
-                    raise RuntimeError("ROM dönüştürme başarısız.")
-                self.done.emit(True, f"ROM C dizisi oluşturuldu ({rom_name}) — konsol çıktısını kopyalayabilirsiniz.")
+                    raise RuntimeError("ROM conversion failed.")
+                self.done.emit(True, f"ROM C array generated ({rom_name}) — copy it from the console output.")
                 return
 
             pio = self._ensure_pio()
             if self.action == "build":
                 fw = self._build(pio)
-                self.done.emit(True, f"Derleme başarılı ({fw.stat().st_size} B).")
+                self.done.emit(True, f"Build succeeded ({fw.stat().st_size} B).")
                 return
 
             if self.action == "quick_flash":
                 fw = _find_firmware_bin(self.proj)
                 if fw is None:
-                    self.log_line.emit("[INFO] Önceden derlenmiş firmware.bin yok, önce derleniyor...")
+                    self.log_line.emit("[INFO] No pre-built firmware.bin found, building first...")
                     fw = self._build(pio)
                 self._flash(pio, fw)
-                self.done.emit(True, f"'{self.proj.name}' hızlı yüklendi ve başlatıldı.")
+                self.done.emit(True, f"'{self.proj.name}' quick-flashed and started.")
                 return
 
             # Full "start": build -> flash -> launch companion flow
@@ -417,7 +417,7 @@ class TaskWorker(QThread):
                 self.log_line.emit(f"\n[OK] {msg}")
                 self.done.emit(True, msg)
             else:
-                self.done.emit(True, f"'{self.proj.name}' karta yüklendi ve TV üzerinde çalışıyor!")
+                self.done.emit(True, f"'{self.proj.name}' flashed and running on TV!")
         except Exception as exc:
             self.log_line.emit(f"\n[ERROR] {exc}")
             self.done.emit(False, str(exc))
@@ -428,7 +428,7 @@ class StarterWindow(QMainWindow):
 
     def __init__(self, initial_target: str = "") -> None:
         super().__init__()
-        self.setWindowTitle("RVPC-Projects Launcher — Derle, Yükle & Başlat")
+        self.setWindowTitle("RVPC-Projects Launcher — Build, Flash & Start")
         self.resize(980, 650)
         self.setMinimumSize(820, 540)
         self.setStyleSheet(DARK_QSS)
@@ -468,13 +468,13 @@ class StarterWindow(QMainWindow):
         title_col.setSpacing(2)
         lbl_title = QLabel("RVPC-Projects Launcher")
         lbl_title.setObjectName("appTitle")
-        lbl_sub = QLabel("Olimex RVPC (CH32V003)  •  15 Proje  •  Otomatik Kurulum, Derleme, WCH-LinkE Yükleme ve Başlatma")
+        lbl_sub = QLabel("Olimex RVPC (CH32V003)  •  15 Projects  •  Auto-Setup, Build, WCH-LinkE Flash & Launch")
         lbl_sub.setObjectName("appSub")
         title_col.addWidget(lbl_title)
         title_col.addWidget(lbl_sub)
         hl.addLayout(title_col, 1)
 
-        self.lbl_tools = QLabel("Kontrol ediliyor...")
+        self.lbl_tools = QLabel("Checking toolchain...")
         self.lbl_tools.setObjectName("pillOk")
         hl.addWidget(self.lbl_tools)
         outer.addWidget(hdr)
@@ -490,12 +490,12 @@ class StarterWindow(QMainWindow):
         ll.setContentsMargins(12, 12, 12, 12)
         ll.setSpacing(8)
 
-        lbl_list = QLabel("PROJELER (ÇİFT TIKLA = BAŞLAT)")
+        lbl_list = QLabel("PROJECTS (DOUBLE-CLICK = START)")
         lbl_list.setObjectName("sectionLabel")
         ll.addWidget(lbl_list)
 
         self.edit_search = QLineEdit()
-        self.edit_search.setPlaceholderText("Proje ara (ör. racer, media, tetris)...")
+        self.edit_search.setPlaceholderText("Search projects (e.g. racer, media, tetris)...")
         self.edit_search.textChanged.connect(self._filter_tree)
         ll.addWidget(self.edit_search)
 
@@ -541,7 +541,7 @@ class StarterWindow(QMainWindow):
         ctrl_box.setStyleSheet("background-color: #0e141a; border: 1px solid #202c38; border-radius: 7px;")
         cb_lay = QHBoxLayout(ctrl_box)
         cb_lay.setContentsMargins(10, 8, 10, 8)
-        lbl_ch = QLabel("KONTROLLER:")
+        lbl_ch = QLabel("CONTROLS:")
         lbl_ch.setStyleSheet("color: #52e5a7; font-size: 11px; font-weight: 700;")
         self.lbl_controls = QLabel("")
         self.lbl_controls.setWordWrap(True)
@@ -553,17 +553,17 @@ class StarterWindow(QMainWindow):
         # Action buttons
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
-        self.btn_start = QPushButton("Derle, Yükle && Başlat")
+        self.btn_start = QPushButton("Build, Flash && Start")
         self.btn_start.setObjectName("btnPrimary")
         self.btn_start.clicked.connect(lambda: self._run_action("start"))
         btn_row.addWidget(self.btn_start)
 
-        self.btn_quick = QPushButton("Hızlı Yükle")
-        self.btn_quick.setToolTip("Önceden derlenmiş firmware.bin varsa derlemeden ~2 sn içinde karta yükler.")
+        self.btn_quick = QPushButton("Quick Flash")
+        self.btn_quick.setToolTip("Flashes pre-built firmware.bin in ~2 s without rebuilding.")
         self.btn_quick.clicked.connect(lambda: self._run_action("quick_flash"))
         btn_row.addWidget(self.btn_quick)
 
-        self.btn_build = QPushButton("Sadece Derle")
+        self.btn_build = QPushButton("Build Only")
         self.btn_build.clicked.connect(lambda: self._run_action("build"))
         btn_row.addWidget(self.btn_build)
 
@@ -578,11 +578,11 @@ class StarterWindow(QMainWindow):
 
         # Console header + clear
         con_hdr = QHBoxLayout()
-        lbl_con = QLabel("DERLEME / YÜKLEME ÇIKTISI")
+        lbl_con = QLabel("BUILD / FLASH OUTPUT")
         lbl_con.setObjectName("sectionLabel")
         con_hdr.addWidget(lbl_con)
         con_hdr.addStretch(1)
-        self.btn_clear = QPushButton("Temizle")
+        self.btn_clear = QPushButton("Clear")
         self.btn_clear.setStyleSheet("padding: 3px 10px; font-size: 11px;")
         self.btn_clear.clicked.connect(lambda: self.console.clear())
         con_hdr.addWidget(self.btn_clear)
@@ -593,14 +593,14 @@ class StarterWindow(QMainWindow):
         self.console.setReadOnly(True)
         self.console.setMaximumBlockCount(3000)
         self.console.setPlainText(
-            "Hazır. Soldan bir proje seçip 'Derle, Yükle & Başlat' düğmesine tıklayın\n"
-            "(veya proje üzerine çift tıklayın).\n"
+            "Ready. Select a project on the left and click 'Build, Flash & Start'\n"
+            "(or double-click any project).\n"
         )
         rl.addWidget(self.console, 1)
 
         # Progress + status bar
         stat_row = QHBoxLayout()
-        self.lbl_status = QLabel("Hazır")
+        self.lbl_status = QLabel("Ready")
         self.lbl_status.setStyleSheet("color: #93a7bc; font-size: 12px;")
         self.progress = QProgressBar()
         self.progress.setRange(0, 1)
@@ -622,7 +622,7 @@ class StarterWindow(QMainWindow):
         ch32 = CH32V_PLATFORM_DIR.is_dir()
         if pio and wl and ch32:
             self.lbl_tools.setObjectName("pillOk")
-            self.lbl_tools.setText("● PlatformIO + CH32V + wlink Hazır")
+            self.lbl_tools.setText("● PlatformIO + CH32V + wlink Ready")
         else:
             missing = []
             if not pio:
@@ -632,7 +632,7 @@ class StarterWindow(QMainWindow):
             if not wl:
                 missing.append("wlink")
             self.lbl_tools.setObjectName("pillWarn")
-            self.lbl_tools.setText(f"● Otomatik kurulacak: {', '.join(missing)}")
+            self.lbl_tools.setText(f"● Auto-install pending: {', '.join(missing)}")
         self.lbl_tools.style().unpolish(self.lbl_tools)
         self.lbl_tools.style().polish(self.lbl_tools)
 
@@ -643,7 +643,7 @@ class StarterWindow(QMainWindow):
             "03-native-games": "03-native-games (12)",
         }
         for p in self.projects:
-            if p.group != "Projeler" and p.group != p.name:
+            if p.group != "Projects" and p.group != p.name:
                 parent = groups.get(p.group)
                 if parent is None:
                     parent = QTreeWidgetItem([group_labels.get(p.group, p.group)])
@@ -712,17 +712,17 @@ class StarterWindow(QMainWindow):
         self.lbl_controls.setText(proj.controls)
 
         fw = _find_firmware_bin(proj)
-        self.btn_quick.setText(f"Hızlı Yükle ({fw.stat().st_size // 1024} KB)" if fw else "Hızlı Yükle")
+        self.btn_quick.setText(f"Quick Flash ({fw.stat().st_size // 1024} KB)" if fw else "Quick Flash")
 
         # Contextual button
         if proj.name == "04-media-player":
-            self.btn_extra.setText("Medya Oynatıcıyı Aç")
+            self.btn_extra.setText("Open Media Player")
             self.btn_extra.setVisible(True)
         elif proj.name == "02-chip8-emulator":
-            self.btn_extra.setText(".ch8 ROM Paketle...")
+            self.btn_extra.setText("Pack .ch8 ROM...")
             self.btn_extra.setVisible(True)
         else:
-            self.btn_extra.setText("Canlı Ekran Görüntüsü")
+            self.btn_extra.setText("Live Screenshot")
             self.btn_extra.setVisible(True)
 
     def _on_tree_double_click(self, item: QTreeWidgetItem, _col: int) -> None:
@@ -765,7 +765,7 @@ class StarterWindow(QMainWindow):
         self._update_tool_badge()
         if self.selected_proj is not None:
             fw = _find_firmware_bin(self.selected_proj)
-            self.btn_quick.setText(f"Hızlı Yükle ({fw.stat().st_size // 1024} KB)" if fw else "Hızlı Yükle")
+            self.btn_quick.setText(f"Quick Flash ({fw.stat().st_size // 1024} KB)" if fw else "Quick Flash")
         if not ok:
             QMessageBox.warning(self, "RVPC-Projects Launcher", msg)
 
@@ -779,7 +779,7 @@ class StarterWindow(QMainWindow):
                 self.lbl_status.setText(msg)
         elif self.selected_proj.name == "02-chip8-emulator":
             path, _ = QFileDialog.getOpenFileName(
-                self, "CHIP-8 ROM Seç", "", "CHIP-8 ROM (*.ch8 *.rom);;All Files (*)"
+                self, "Select CHIP-8 ROM", "", "CHIP-8 ROM (*.ch8 *.rom);;All Files (*)"
             )
             if path:
                 self._run_action("pack_rom", extra_arg=path)

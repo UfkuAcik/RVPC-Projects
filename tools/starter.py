@@ -34,64 +34,64 @@ CH32V_ZIP_URL = "https://github.com/Community-PIO-CH32V/platform-ch32v/archive/r
 
 PROJECT_INFO: Dict[str, Tuple[str, str]] = {
     "01-hardware-test": (
-        "VGA 31x15 kalibrasyon, PS/2 tus testi ve 48-nota buzzer",
-        "Klavyeden herhangi bir tusa basin (ilgili karakter yanip soner ve notasi calar).",
+        "VGA 31x15 calibration, PS/2 key test, and 48-note buzzer",
+        "Press any key on the keyboard (matching character blinks and plays its note).",
     ),
     "02-chip8-emulator": (
-        "Monokrom CHIP-8 emulator (5 dahili oyun)",
-        "Yon tuslari / WASD / Space / Hex pad  |  ESC: Oyun secici menu",
+        "Monochrome CHIP-8 emulator (5 built-in games)",
+        "Arrows / WASD / Space / Hex pad  |  ESC: Game selector menu",
     ),
     "01-3d-turbo-racer": (
-        "Pseudo-3D OutRun tarzi otoban yarisi",
-        "A/D veya Sol/Sag: Yon  |  W/Yukari/Space: Turbo  |  S/Asagi: Fren  |  Enter: Tekrar",
+        "Pseudo-3D OutRun-style curving highway racer",
+        "A/D or Left/Right: Steer  |  W/Up/Space: Turbo  |  S/Down: Brake  |  Enter: Retry",
     ),
     "02-3d-tunnel-racer": (
-        "Pseudo-3D birinci sahis tel-kafes tunel yarisi",
-        "WASD / Yon tuslari: Yon  |  Space: Hyper-boost  |  Enter: Tekrar",
+        "Pseudo-3D first-person wireframe tunnel racer",
+        "WASD / Arrows: Steer  |  Space: Hyper-boost  |  Enter: Retry",
     ),
     "03-tetris": (
-        "Klasik 10x20 Tetris (wall-kick, hard drop)",
-        "A/D: Tasi  |  W/Yukari: Dondur  |  S/Asagi: Yavas in  |  Space: Hard drop",
+        "Classic 10x20 Tetris (wall-kick, hard drop)",
+        "A/D: Move  |  W/Up: Rotate  |  S/Down: Soft drop  |  Space: Hard drop",
     ),
     "04-snake": (
-        "Klasik Yilan (30x13 izgarada hizlanan)",
-        "WASD / Yon tuslari: Yon  |  Enter/Space: Basla/Tekrar",
+        "Classic Snake (progressive speed on 30x13 grid)",
+        "WASD / Arrows: Steer  |  Enter/Space: Start/Retry",
     ),
     "05-breakout": (
-        "Tugla kirici (5x10 tugla, fixed-point fizik)",
-        "A/D veya Sol/Sag: Raket  |  Space: Topu firlat",
+        "Brick breaker (5x10 bricks, fixed-point physics)",
+        "A/D or Left/Right: Paddle  |  Space: Launch ball",
     ),
     "06-space-invaders": (
-        "4x8 uzayli istilasi ve yikilabilir siperler",
-        "A/D veya Sol/Sag: Hareket  |  Space: Ates",
+        "4x8 alien invasion with destructible bunkers",
+        "A/D or Left/Right: Move  |  Space: Fire",
     ),
     "07-pong": (
-        "Klasik Pong (1P AI veya 2P ayni klavye)",
-        "1: AI'a karsi  |  2: 2 Kisilik (W/S vs Yukari/Asagi)",
+        "Classic Pong (1P vs AI or 2P shared keyboard)",
+        "1: vs AI  |  2: 2-Player (W/S vs Up/Down)",
     ),
     "08-flappy-rvpc": (
-        "Flappy RVPC (yercekimi ve borular)",
-        "Space / W / Yukari: Kanat cirp",
+        "Flappy RVPC (gravity and scrolling pipes)",
+        "Space / W / Up: Flap",
     ),
     "09-dino-runner": (
-        "Col kosucusu (zipla / egil, kaktus ve kuslar)",
-        "Space / W / Yukari: Zipla  |  S / Asagi: Egil",
+        "Desert runner (jump / duck past cacti and birds)",
+        "Space / W / Up: Jump  |  S / Down: Duck",
     ),
     "10-asteroids": (
-        "Vektor Asteroids (16-aci LUT, parcalanan taslar)",
-        "A/D: Don  |  W: Itki  |  Space: Ates",
+        "Vector Asteroids (16-angle LUT, splitting rocks)",
+        "A/D: Rotate  |  W: Thrust  |  Space: Fire",
     ),
     "11-meteor-dodge": (
-        "4 yonlu uzay savascisi, meteorlar ve kristaller",
-        "WASD / Yon tuslari: Hareket",
+        "4-way starfighter, meteors, and bonus crystals",
+        "WASD / Arrows: Move",
     ),
     "12-minesweeper": (
-        "Mayin Tarlasi (12x8, iterative BFS)",
-        "WASD/Yon: Imlec  |  Space/Enter: Ac  |  F: Bayrak  |  R: Yeni oyun",
+        "Minesweeper (12x8 grid, iterative BFS flood-fill)",
+        "WASD/Arrows: Cursor  |  Space/Enter: Reveal  |  F: Flag  |  R: New game",
     ),
     "04-media-player": (
-        "Gercek zamanli Ses + Video oynatici (PC GUI + WCH-LinkE)",
-        "PC tarafinda RVPC Media Player GUI otomatik acilir ve karta baglanir.",
+        "Real-time Audio + Video player (PC GUI + WCH-LinkE)",
+        "Launches the RVPC Media Player GUI on PC and auto-connects to the board.",
     ),
 }
 
@@ -123,8 +123,8 @@ def _discover_projects() -> List[RvProject]:
         rel = p.relative_to(PROJECTS_DIR)
         rel_str = rel.as_posix()
         name = p.name
-        group = rel.parts[0] if len(rel.parts) > 1 else "Projeler"
-        desc, ctrl = PROJECT_INFO.get(name, ("Ozel RVPC PlatformIO projesi", "Karta yuklendi."))
+        group = rel.parts[0] if len(rel.parts) > 1 else "Projects"
+        desc, ctrl = PROJECT_INFO.get(name, ("Custom RVPC PlatformIO project", "Flashed to RVPC."))
         projects.append(RvProject(rel_str, name, group, p, desc, ctrl))
     return projects
 
@@ -158,20 +158,20 @@ def _find_wlink() -> Optional[str]:
 def _ensure_platformio() -> str:
     pio = _find_pio()
     if not pio:
-        print("[SETUP] PlatformIO bulunamadi, kuruluyor...")
+        print("[SETUP] PlatformIO not found, installing...")
         rc = subprocess.call([sys.executable, "-m", "pip", "install", "platformio"])
         if rc != 0:
-            raise RuntimeError("PlatformIO kurulumu basarisiz oldu.")
+            raise RuntimeError("PlatformIO installation failed.")
         pio = _find_pio()
         if not pio:
-            raise RuntimeError("PlatformIO kuruldu ancak pio.exe bulunamadi.")
+            raise RuntimeError("PlatformIO was installed, but pio.exe could not be found.")
 
     if not CH32V_PLATFORM_DIR.is_dir():
-        print("[SETUP] CH32V003 PlatformIO platformu kuruluyor (ilk seferde 1-2 dk surebilir)...")
+        print("[SETUP] Installing CH32V003 PlatformIO platform (first run may take 1-2 min)...")
         url = CH32V_GIT_URL if shutil.which("git") else CH32V_ZIP_URL
         rc = subprocess.call([pio, "pkg", "install", "-g", "-p", url])
         if rc != 0:
-            print("[WARN] CH32V on-kurulumu tamamlanamadi, derleme sirasinda tekrar denenecek.")
+            print("[WARN] CH32V pre-install did not complete; it will retry during build.")
     return pio
 
 
@@ -180,67 +180,67 @@ def _ensure_media_deps() -> bool:
     if subprocess.call([sys.executable, "-c", check], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
         return True
     req = PROJECTS_DIR / "04-media-player" / "pc_player" / "requirements.txt"
-    print("[SETUP] Medya oynatici PC paketleri kuruluyor (PySide6, numpy, Pillow, PyAV, opencv)...")
+    print("[SETUP] Installing Media Player PC packages (PySide6, numpy, Pillow, PyAV, opencv)...")
     rc = subprocess.call([sys.executable, "-m", "pip", "install", "-r", str(req)])
     return rc == 0
 
 
 def _build_project(pio: str, proj: RvProject) -> Path:
     print()
-    print(f"[1/3] Derleniyor: {proj.rel_path}")
+    print(f"[1/3] Building: {proj.rel_path}")
     print("-" * 72)
     rc = subprocess.call([pio, "run", "-d", str(proj.path)])
     if rc != 0:
-        raise RuntimeError(f"Derleme basarisiz oldu: {proj.rel_path}")
+        raise RuntimeError(f"Build failed: {proj.rel_path}")
     fw = proj.path / ".pio" / "build" / "RVPC" / "firmware.bin"
     if not fw.is_file():
         # Fall back to searching any firmware.bin under .pio/build
         matches = list((proj.path / ".pio" / "build").rglob("firmware.bin"))
         if not matches:
-            raise RuntimeError(f"firmware.bin bulunamadi: {proj.path}")
+            raise RuntimeError(f"firmware.bin not found: {proj.path}")
         fw = matches[0]
     return fw
 
 
 def _flash_project(pio: str, proj: RvProject, fw: Path) -> None:
     print()
-    print(f"[2/3] Karta yukleniyor (WCH-LinkE): {fw.name} ({fw.stat().st_size} B)")
+    print(f"[2/3] Flashing to RVPC (WCH-LinkE): {fw.name} ({fw.stat().st_size} B)")
     print("-" * 72)
     wlink = _find_wlink()
     if wlink:
         rc = subprocess.call([wlink, "flash", "--erase", str(fw)])
         if rc != 0:
             raise RuntimeError(
-                "Karta yukleme basarisiz! WCH-LinkE bagli mi, RISC-V modunda mi ve "
-                "RVPC'ye 5V guc veriliyor mu kontrol edin."
+                "Flash failed! Check that WCH-LinkE is connected, in RISC-V mode, "
+                "and the RVPC board has 5V power."
             )
         subprocess.call([wlink, "reset"])
     else:
-        print("[INFO] wlink.exe bulunamadi, 'pio run -t upload' deneniyor...")
+        print("[INFO] wlink.exe not found, trying 'pio run -t upload'...")
         rc = subprocess.call([pio, "run", "-d", str(proj.path), "-t", "upload"])
         if rc != 0:
-            raise RuntimeError("Karta yukleme basarisiz!")
+            raise RuntimeError("Flash failed!")
 
 
 def _launch_post_workflow(proj: RvProject, no_launch: bool) -> None:
     print()
-    print(f"[3/3] Hazir! '{proj.name}' RVPC kartinda calisiyor.")
+    print(f"[3/3] Ready! '{proj.name}' is running on the RVPC board.")
     print("-" * 72)
-    print(f"  Kontroller: {proj.controls}")
+    print(f"  Controls: {proj.controls}")
 
     if no_launch:
-        print("  (--no-launch secili, PC eslikci uygulamasi baslatilmadi.)")
+        print("  (--no-launch set, skipping PC companion app.)")
         return
 
     # Special companion workflows
     if proj.name == "04-media-player":
         if not _ensure_media_deps():
-            print("[ERROR] Medya oynatici paketleri kurulamadi.")
+            print("[ERROR] Failed to install Media Player packages.")
             return
         player_py = proj.path / "pc_player" / "rvpc_player.py"
-        print("  RVPC'nin acilmasi bekleniyor...")
+        print("  Waiting for RVPC boot...")
         time.sleep(0.6)
-        print("  RVPC Media Player GUI baslatiliyor (otomatik WCH-LinkE baglantisi)...")
+        print("  Launching RVPC Media Player GUI (auto-connect WCH-LinkE)...")
         # Run interactively so user sees any diagnostics; returns to menu when closed
         subprocess.call([sys.executable, str(player_py), "--auto-connect"], cwd=str(player_py.parent))
         return
@@ -248,21 +248,21 @@ def _launch_post_workflow(proj: RvProject, no_launch: bool) -> None:
     if proj.name == "01-hardware-test":
         cap_py = REPO_ROOT / "tools" / "capture_framebuffer.py"
         if cap_py.is_file():
-            ans = input("\n  Canli SRAM ekran goruntusu almak ister misiniz? [s = al / Enter = menuye don]: ").strip().lower()
-            if ans == "s":
+            ans = input("\n  Capture a live SRAM screenshot? [y = capture / Enter = return to menu]: ").strip().lower()
+            if ans in ("y", "yes", "s"):
                 out_png = REPO_ROOT / "docs" / "images" / "screen-hardware-test.png"
                 subprocess.call([sys.executable, str(cap_py), "--project", str(proj.path), "--out", str(out_png)])
         return
 
     if proj.name == "02-chip8-emulator":
-        print("  Ozel .ch8 ROM eklemek icin: python tools/pack_ch8_rom.py <oyun.ch8> --name AD")
+        print("  To pack a custom .ch8 ROM: python tools/pack_ch8_rom.py <game.ch8> --name NAME")
         return
 
     # Generic companion script support for future projects
     for rel in ("pc_player/main.py", "run_pc.py"):
         cand = proj.path / rel
         if cand.is_file():
-            print(f"  PC uygulamasi baslatiliyor: {cand}")
+            print(f"  Launching PC app: {cand}")
             subprocess.call([sys.executable, str(cand)], cwd=str(cand.parent))
             return
 
@@ -270,20 +270,20 @@ def _launch_post_workflow(proj: RvProject, no_launch: bool) -> None:
 def _print_menu(projects: List[RvProject]) -> None:
     print()
     print("=" * 74)
-    print("   RVPC-Projects Starter  |  Derle -> Karta Yukle -> Baslat")
+    print("   RVPC-Projects Starter  |  Build -> Flash -> Start")
     print("=" * 74)
     last_group = None
     for idx, p in enumerate(projects, 1):
         if p.group != last_group:
             last_group = p.group
             if p.group == "03-native-games":
-                print("\n  -- 03-native-games (12 Native Oyun) --")
+                print("\n  -- 03-native-games (12 Native Games) --")
             elif p.group != p.name:
                 print(f"\n  -- {p.group} --")
             else:
                 print()
         print(f"  [{idx:2d}] {p.name:<22s}  {p.description}")
-    print("\n  [ 0] Cikis")
+    print("\n  [ 0] Exit")
     print("-" * 74)
 
 
@@ -313,7 +313,7 @@ def main() -> int:
 
     projects = _discover_projects()
     if not projects:
-        print(f"[ERROR] '{PROJECTS_DIR}' altinda PlatformIO projesi bulunamadi.")
+        print(f"[ERROR] No PlatformIO projects found under '{PROJECTS_DIR}'.")
         return 1
 
     if list_only:
@@ -332,8 +332,8 @@ def main() -> int:
     if positional:
         proj = _resolve_target(projects, positional[0])
         if proj is None:
-            print(f"[ERROR] Proje bulunamadi: {positional[0]}")
-            print("Listeyi gormek icin: starter.bat --list")
+            print(f"[ERROR] Project not found: {positional[0]}")
+            print("To view available projects: starter.bat --list")
             return 1
         try:
             fw = _build_project(pio, proj)
@@ -342,7 +342,7 @@ def main() -> int:
         except Exception as exc:
             print(f"\n[ERROR] {exc}")
             if not no_pause:
-                input("\nDevam etmek icin Enter'a basin...")
+                input("\nPress Enter to continue...")
             return 1
         return 0
 
@@ -350,7 +350,7 @@ def main() -> int:
     while True:
         _print_menu(projects)
         try:
-            choice = input("  Baslatmak istediginiz proje no veya adi: ").strip()
+            choice = input("  Enter project number or name to start: ").strip()
         except (EOFError, KeyboardInterrupt):
             print()
             return 0
@@ -358,7 +358,7 @@ def main() -> int:
             return 0
         proj = _resolve_target(projects, choice)
         if proj is None:
-            print(f"  [!] Gecersiz secim: {choice}")
+            print(f"  [!] Invalid selection: {choice}")
             continue
         try:
             fw = _build_project(pio, proj)
@@ -367,7 +367,7 @@ def main() -> int:
         except Exception as exc:
             print(f"\n[ERROR] {exc}")
         if not no_pause:
-            input("\n  Menuye donmek icin Enter'a basin...")
+            input("\n  Press Enter to return to menu...")
 
 
 if __name__ == "__main__":

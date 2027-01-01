@@ -58,9 +58,9 @@ if not defined SYS_PY (
     )
 )
 if not defined SYS_PY (
-    echo [ERROR] Python 3.9 veya uzeri bulunamadi.
-    echo Lutfen https://www.python.org/downloads/ adresinden Python kurun
-    echo ^(Kurulumda "Add python.exe to PATH" kutusunu isaretleyin.^).
+    echo [ERROR] Python 3.9 or newer was not found.
+    echo Please install Python from https://www.python.org/downloads/
+    echo ^(Check "Add python.exe to PATH" during installation.^).
     echo.
     pause
     exit /b 1
@@ -91,38 +91,38 @@ if !errorlevel! equ 0 (
 :: First-time automatic PC package setup into isolated .venv
 chcp 65001 >nul 2>&1
 echo ============================================================================
-echo   RVPC-Projects Launcher - Ilk Kurulum
-echo   Gerekli PC paketleri kuruluyor (PlatformIO, PySide6, numpy, PyAV, OpenCV)...
-echo   (Bu islem sadece ilk calistirmada yapilir, yaklasik 1-2 dakika surer.)
+echo   RVPC-Projects Launcher - First-Time Setup
+echo   Installing required PC packages (PlatformIO, PySide6, numpy, PyAV, OpenCV)...
+echo   (This only runs on first launch and takes approximately 1-2 minutes.)
 echo ============================================================================
 echo.
 
 if not exist "%VENV_PY%" (
-    echo [1/3] Sanal ortam olusturuluyor ^(.venv^)...
+    echo [1/3] Creating virtual environment ^(.venv^)...
     %SYS_PY% -m venv "%VENV%"
     if !errorlevel! neq 0 (
-        echo [ERROR] Sanal ortam olusturulamadi: "%VENV%"
+        echo [ERROR] Failed to create virtual environment: "%VENV%"
         pause
         exit /b 1
     )
 ) else (
-    echo [1/3] Mevcut .venv kullaniliyor.
+    echo [1/3] Using existing .venv environment.
 )
 
-echo [2/3] PlatformIO ve Medya Oynatici PC paketleri kuruluyor...
+echo [2/3] Installing PlatformIO and Media Player PC packages...
 "%VENV_PY%" -m pip install --upgrade pip --quiet
 "%VENV_PY%" -m pip install platformio -r "%REQ_MEDIA%"
 if !errorlevel! neq 0 (
     echo.
-    echo [ERROR] Python paketleri kurulamadi.
-    echo Internet baglantinizi veya firewall/proxy ayarlarinizi kontrol edin.
+    echo [ERROR] Failed to install Python packages.
+    echo Please check your internet connection or firewall/proxy settings.
     echo.
     pause
     exit /b 1
 )
 
 if not exist "%CH32V_DIR%" (
-    echo [3/3] CH32V003 PlatformIO platformu kuruluyor...
+    echo [3/3] Installing CH32V003 PlatformIO platform...
     where git >nul 2>&1
     if !errorlevel! equ 0 (
         "%VENV%\Scripts\pio.exe" pkg install -g -p "https://github.com/Community-PIO-CH32V/platform-ch32v.git"
@@ -130,16 +130,16 @@ if not exist "%CH32V_DIR%" (
         "%VENV%\Scripts\pio.exe" pkg install -g -p "https://github.com/Community-PIO-CH32V/platform-ch32v/archive/refs/heads/main.zip"
     )
     if !errorlevel! neq 0 (
-        echo [WARN] CH32V platformu simdi kurulamadi; ilk derlemede indirilecek.
+        echo [WARN] Could not install CH32V platform now; it will be downloaded on first build.
     )
 ) else (
-    echo [3/3] CH32V003 PlatformIO platformu zaten kurulu.
+    echo [3/3] CH32V003 PlatformIO platform is already installed.
 )
 
 set "RUN_PY=%VENV_PY%"
 set "RUN_PYW=%VENV_PYW%"
 echo.
-echo Kurulum tamamlandi! GUI baslatiliyor...
+echo Setup complete! Launching GUI...
 
 :launch
 if "%CLI_MODE%"=="1" (

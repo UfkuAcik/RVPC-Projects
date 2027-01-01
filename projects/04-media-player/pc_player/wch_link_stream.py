@@ -51,7 +51,6 @@ def _find_libusb() -> str:
     pio_pkg = Path.home() / ".platformio" / "packages"
     candidates.append(pio_pkg / "tool-openocd-riscv-wch" / "bin" / "libusb-1.0.dll")
     candidates.append(pio_pkg / "tool-minichlink" / "libusb-1.0.dll")
-    candidates.append(Path(r"D:\01_Dosyalarim\Projeler\Diger\RVPC-IDE\GUI-IDE\Src\tools\minichlink\libusb-1.0.dll"))
     candidates.append(Path(r"C:\Windows\System32\libusb-1.0.dll"))
 
     for c in candidates:
